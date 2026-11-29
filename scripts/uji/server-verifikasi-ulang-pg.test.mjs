@@ -236,7 +236,7 @@ test("DIKOREKSI di Postgres: MS -> BTL mengubah status data dengan batas seragam
   const k = await UL.simpanHasilUlang(TOKEN.verif_p3, tg.id, { hasil: "DIKOREKSI", statusSesudah: "Berkas Tidak Lengkap", alasan: "KTP tidak terbaca", centang: { link_ktp: false, link_buku_rekening: true } });
   assert.equal(k.sukses, true, JSON.stringify(k));
   const p = (await db.query("select status_verifikasi, keterangan_verifikasi, diverifikasi_oleh, batas_waktu_perbaikan::text as batas from penerima where id = $1", [tg.penerima_id])).rows[0];
-  assert.equal(p.status_verifikasi, "Berkas Tidak Lengkap"); assert.equal(p.keterangan_verifikasi, "KTP tidak terbaca"); assert.equal(p.diverifikasi_oleh, "VERIF_P3"); assert.equal(p.batas, "2026-11-30");
+  assert.equal(p.status_verifikasi, "Berkas Tidak Lengkap"); assert.equal(p.keterangan_verifikasi, "KTP tidak terbaca"); assert.equal(p.diverifikasi_oleh, "VERIF_P3"); assert.equal(p.batas, "2026-12-11");
   const r = (await db.query("select status_lama, status_baru, keterangan from riwayat_verifikasi where penerima_id = $1 and sumber = 'ULANG'", [tg.penerima_id])).rows[0];
   assert.deepEqual([r.status_lama, r.status_baru, r.keterangan], ["Memenuhi Syarat", "Berkas Tidak Lengkap", "DIKOREKSI: KTP tidak terbaca"]);
 

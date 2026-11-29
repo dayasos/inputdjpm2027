@@ -3533,44 +3533,11 @@ function formatTanggalIndo(tglString) {
   const hariArr = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jum'at", "Sabtu"];
   const bulanArr = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
   const tgl2Digit = String(d.getDate()).padStart(2, '0');
-  return hariArr[d.getDay()] + ', ' + tgl2Digit + ' ' + bulanArr[d.getMonth()] + ' ' + d.getFullYear() + ' 00:00:00';
+  // Tanpa jam: kolom batas bertipe tanggal saja, dan teks pemanggil menambahkan "pukul 23.59 WIB" sendiri.
+  return hariArr[d.getDay()] + ', ' + tgl2Digit + ' ' + bulanArr[d.getMonth()] + ' ' + d.getFullYear();
 }
 
-// `kelompok`: 'KECAMATAN' (dikelompokkan per kecamatan) atau 'KEMENAG' (per layanan -- admin Kemenag
-// menangani berdasarkan layanan, dan satu layanan Kemenag tersebar di banyak kecamatan).
-function susunTeksWhatsAppBerkasTidakLengkap(data, kelompok) {
-  const untukKemenag = kelompok === 'KEMENAG';
-  const now = new Date();
-  const tglSekarang = now.toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' }) +
-    ', ' + now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
-  const grup = {};
-  data.forEach(function (d) {
-    const kunci = untukKemenag ? (d.layanan || 'TANPA LAYANAN') : (d.kecamatan || 'TANPA KECAMATAN');
-    if (!grup[kunci]) grup[kunci] = [];
-    grup[kunci].push(d);
-  });
-  const namaGrup = Object.keys(grup).sort();
-  let teks = '📋 *DAFTAR BERKAS TIDAK LENGKAP — LAYANAN ' + (untukKemenag ? 'KEMENAG' : 'KECAMATAN') + '*\n';
-  teks += '_Diperbarui: ' + tglSekarang + '_\n';
-  teks += '_Total: ' + data.length + ' data_\n\n';
-  namaGrup.forEach(function (nama) {
-    const list = grup[nama];
-    teks += '━━━━━━━━━━━━━━━\n';
-    teks += '📍 *' + nama.toUpperCase() + '* (' + list.length + ' data)\n';
-    teks += '━━━━━━━━━━━━━━━\n\n';
-    list.forEach(function (d, idx) {
-      teks += (idx + 1) + '. *' + d.nama + '* — NIK ' + d.nik + '\n';
-      if (untukKemenag) teks += '   Kecamatan: ' + (d.kecamatan || '-') + '\n';
-      teks += '   Kelurahan: ' + (d.kelurahan || '-') + '\n';
-      if (!untukKemenag) teks += '   Layanan: ' + d.layanan + '\n';
-      teks += '   Alasan: ' + (d.keterangan || '-') + '\n';
-      teks += '   ⏰ Batas: ' + formatTanggalIndo(d.batasWaktu) + ', pukul 23.59 WIB\n\n';
-    });
-  });
-  teks += '━━━━━━━━━━━━━━━\n';
-  teks += '⚠️ *Perhatian:* Mohon perbaikan berkas dilakukan sebelum batas waktu yang tercantum pada masing-masing data. Apabila hingga batas waktu tersebut berkas belum diperbaiki, sistem akan secara otomatis mengubah status data menjadi *Tidak Memenuhi Syarat*.\n';
-  return teks.trim();
-}
+// Teks WhatsApp daftar "Berkas Tidak Lengkap" (format ringkas + pembagian otomatis bila terlalu panjang) ada di public/js/app-salin-wa.js.
 
 // Dua tombol, satu handler: tiap tombol meminta server menyaring kelompoknya (KECAMATAN / KEMENAG).
 function pasangTombolSalinWa(idTombol, kelompok, namaKelompok) {
@@ -3592,12 +3559,8 @@ function pasangTombolSalinWa(idTombol, kelompok, namaKelompok) {
           tampilkanToast('Tidak ada data layanan ' + namaKelompok + ' berstatus "Berkas Tidak Lengkap" saat ini.', 'info');
           return;
         }
-        const teks = susunTeksWhatsAppBerkasTidakLengkap(res.data, kelompok);
-        navigator.clipboard.writeText(teks).then(function () {
-          tampilkanToast('Tersalin ke clipboard! Layanan ' + namaKelompok + ' (' + res.data.length + ' data). Buka WhatsApp lalu tempel di chat/grup tujuan.', 'sukses', { durasi: 5000 });
-        }).catch(function () {
-          prompt('Browser tidak izinkan salin otomatis. Salin manual teks ini (Ctrl+A lalu Ctrl+C):', teks);
-        });
+        if (!window.djpmSalinWa) { tampilkanToast('Modul salin WhatsApp belum termuat. Muat ulang halaman.', 'gagal', { durasi: 6000 }); return; }
+        window.djpmSalinWa.salinDaftar(res.data, kelompok, namaKelompok);
       })
       .withFailureHandler(function (err) {
         pulihkanTombol(btn);
