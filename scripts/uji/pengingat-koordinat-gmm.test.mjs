@@ -9,18 +9,15 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const pk = require("../../public/js/app-pengingat-koordinat-gmm.js");
 
-test("Teks banner berjalan persis kalimat yang disetujui user (2026-11-07)", () => {
-  assert.equal(
-    pk.PESAN_BANNER,
-    "Cek dan Pastikan kembali Koordinat terhadap data yang SUDAH diinput adalah BENAR dan menunjukkan alamat tugas Guru Maghrib Mengaji.",
-  );
+test("Banner berjalan koordinat DIHAPUS (permintaan user 2026-12-01): tak ada teks/elemen/animasi banner; sisa elemen lama dibuang", () => {
+  assert.equal(pk.PESAN_BANNER, undefined);
+  assert.equal(pk.TEKS_BANNER, undefined);
+  const sumber = fs.readFileSync("public/js/app-pengingat-koordinat-gmm.js", "utf8");
+  assert.doesNotMatch(sumber, /pasangBanner|pk-jalur|@keyframes|Cek dan Pastikan kembali Koordinat/);
+  assert.match(sumber, /buang\(ID_BANNER_LAMA\)/, "banner lama yang mungkin tersisa dibuang");
 });
 
-test("Banner: kalimat yang disetujui TIDAK berubah, informasi Cek Status hanya ditambahkan sesudahnya", () => {
-  assert.equal(
-    pk.TEKS_BANNER,
-    pk.PESAN_BANNER + " Informasikan kepada guru bahwa titik lokasi dapat diperiksa sendiri di halaman Cek Status: djpmkotamedan.web.id/cek-status",
-  );
+test("Kotak formulir: informasi Cek Status tetap", () => {
   assert.equal(pk.ALAMAT_CEK_STATUS, "djpmkotamedan.web.id/cek-status");
   assert.equal(pk.INFO_FORMULIR, "Informasikan kepada guru bahwa titik lokasinya dapat diperiksa sendiri di halaman Cek Status:");
 });
@@ -61,11 +58,11 @@ test("Pemuat per peran: skrip dimuat hanya untuk GMM (peran lain tidak mengunduh
   assert.doesNotMatch(utama, /pengingat-koordinat-gmm/);
   assert.doesNotMatch(/MUI: \[[^\]]*\]/.exec(pemuat)[0], /pengingat-koordinat-gmm/);
   const html = fs.readFileSync("index.html", "utf8");
-  assert.match(html, /app-pesan-periode\.js\?v=20271130/);
+  assert.match(html, /app-pesan-periode\.js\?v=20271201/);
 });
 
 test("Pembungkus hak akses tidak merusak kebiasaan pembungkus lain: nama berkas tidak mengubah aksi server/DB (hanya tampilan)", () => {
   const sumber = fs.readFileSync("public/js/app-pengingat-koordinat-gmm.js", "utf8");
   assert.doesNotMatch(sumber, /google\.script\.run|fetch\(|XMLHttpRequest|localStorage|sessionStorage/, "pengingat murni tampilan");
-  assert.doesNotMatch(sumber, /innerHTML\s*=[^;]*(PESAN_BANNER|ISI_FORMULIR)/, "teks pesan tidak boleh masuk lewat innerHTML");
+  assert.doesNotMatch(sumber, /innerHTML\s*=[^;]*(ISI_FORMULIR|JUDUL_FORMULIR|INFO_FORMULIR)/, "teks pesan tidak boleh masuk lewat innerHTML");
 });

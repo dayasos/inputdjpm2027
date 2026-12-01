@@ -6,8 +6,8 @@
  * Hanya tampilan: tidak menutup apa pun. Penutupan sebenarnya tetap lewat jadwal di "Jadwal & Pesan Penutupan" (Admin Utama).
  *
  * Dimuat malas oleh app-pesan-periode.js (SKRIP_PETUGAS) untuk peran penginput. Gaya (termasuk animasi) disuntik skrip ini
- * sendiri, sehingga CSS Tailwind tidak perlu dibangun ulang. Pola sama dengan banner koordinat GMM (app-pengingat-koordinat-gmm.js);
- * bila keduanya tampil (akun GMM), banner ini diletakkan tepat di bawah banner GMM.
+ * sendiri, sehingga CSS Tailwind tidak perlu dibangun ulang. Pola sama dengan banner koordinat GMM lama (dihapus 2026-12-01); logika
+ * "letakkan di bawah banner GMM bila ada" dipertahankan sebagai pengaman saja (tanpa banner itu, banner ini menempel langsung di bawah header).
  *
  * Dipakai sebagai window.djpmBannerTutupInput di browser, dan lewat require() di uji Node (bagian murni).
  */

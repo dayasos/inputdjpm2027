@@ -1,7 +1,10 @@
 # Rencana: Perbaikan Berkas Tidak Lengkap tetap dibuka setelah input ditutup
 
 - Dibuat 2026-12-01. **Keputusan K1–K6 disetujui user 2026-12-01 ("setujui semua").**
-- Status: **T1–T3 SELESAI LOKAL 2026-12-01** (kode + uji + tinjauan), belum commit/deploy. Tunggu "tayangkan" untuk T4–T5.
+- **LIVE 2026-12-01:** fungsi api v146 (dideploy 02:30 UTC; v145 sebelumnya diunduh & identik HEAD 79528b9, 0 beda), push main fd236a0,
+  situs menyajikan ?v=20271130 (3 berkas JS identik lokal). Log 15 mnt: 710 permintaan, semua 200; 1 edit nyata tersimpan setelah deploy.
+  Sisa: T7 pantau 4–5 Des (tutup otomatis jadwal #6) & 11–12 Des (TMS otomatis); user uji klik akun petugas bila mau.
+- Status (riwayat): **T1–T3 SELESAI LOKAL 2026-12-01** (kode + uji + tinjauan), belum commit/deploy. Tunggu "tayangkan" untuk T4–T5.
   - Uji: 842/842 (termasuk 6 murni + 10 server PGlite baru, 8/8 mutan tertangkap), uji layar baru 13/13 + 7 uji layar lama lulus,
     deno check sama dengan HEAD (10 galat lama, 0 baru), check-css OK (CSS tak berubah), build OK, baris index.html/app-transaksi.js tetap.
   - Tinjauan ke-2 (2026-12-01): "hari ini WIB" kini `to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD')` (tidak bergantung DateStyle;

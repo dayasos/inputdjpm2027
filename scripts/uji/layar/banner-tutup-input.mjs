@@ -113,15 +113,15 @@ try {
   await tungguSampai("!document.getElementById('bti-banner')", "banner hilang setelah ditutup", 20).catch(() => false);
   cek("Periode ditutup (tanpa muat ulang): banner berjalan hilang", (await js("!document.getElementById('bti-banner')")) === true);
 
-  // 4. Akun GMM: banner GMM + banner ini bertumpuk tanpa saling menutupi
+  // 4. Akun GMM: banner koordinat GMM sudah dihapus (2026-12-01) -> banner penutupan langsung di bawah header
   await masuk("GURU MAGHRIB MENGAJI");
-  await tungguSampai("!!document.getElementById('bti-banner') && !!document.getElementById('pk-banner')", "dua banner tampil", 40);
+  await tungguSampai("!!document.getElementById('bti-banner') && !!window.djpmPengingatKoordinat", "banner penutupan + skrip GMM termuat", 40);
   await tidur(2200);
   k = await keadaan();
-  cek("Akun GMM: banner penutupan tepat DI BAWAH banner koordinat GMM (tidak menumpuk)", k.gmm && k.urutan && Math.abs(k.atas - k.bawahGmm) <= 2, JSON.stringify(k));
+  cek("Akun GMM: TANPA banner koordinat; banner penutupan tepat di bawah header", !k.gmm && Math.abs(k.atas - k.bawahHeader) <= 2, JSON.stringify(k));
   await js("window.scrollTo(0, 600); true"); await tidur(300);
   k = await keadaan();
-  cek("Akun GMM, saat digulir: kedua banner tetap menempel berurutan", Math.abs(k.atas - k.bawahGmm) <= 2, JSON.stringify(k));
+  cek("Akun GMM, saat digulir: banner penutupan tetap menempel di bawah header", Math.abs(k.atas - k.bawahHeader) <= 2, JSON.stringify(k));
   await js("window.scrollTo(0, 0); true");
   await foto("djpm_banner_tutup_gmm.png");
 
