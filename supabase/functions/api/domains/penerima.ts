@@ -10,6 +10,7 @@ import {
   kelurahanTerkunciDari,
   layananBolehDiinputMui,
   lolosAksesBarisLihatData,
+  periksaHakUbahBaris,
   resolveInstansiPengguna,
   subFilterGsmDari,
 } from "../_shared/akses.ts";
@@ -1030,36 +1031,17 @@ export async function editDataPenerimaInti(
     if (rows.length === 0) return { sukses: false, pesan: "Baris tidak ditemukan." };
     const rowLama = rows[0];
 
-    // ── Cek hak akses edit — RBAC identik dengan baca (lolosAksesBarisLihatData) ──
-    const { instansiPengguna, layananPengguna, listLayananKemenag } = await resolveInstansiPengguna(sesi.role);
-    if (!instansiPengguna) return { sukses: false, pesan: "Anda tidak berhak mengedit data ini." };
-
-    const bolehEdit = lolosAksesBarisLihatData({
-      instansiPengguna,
-      layananPengguna,
-      namaKecamatanPengguna: sesi.kecamatan || "",
-      kelurahanTerkunci: kelurahanTerkunciDari(sesi),
-      subFilterGsm: subFilterGsmDari(sesi),
-      listLayananKemenag,
-      layananSheet: (rowLama.layanan || "").toString().toUpperCase(),
-      kecamatanSheet: (rowLama.kecamatan || "").toString().toUpperCase(),
-      kelurahanSheet: (rowLama.kelurahan || "").toString().toUpperCase(),
-      tempatTugasSheet: (rowLama.tempat_tugas || "").toString().toUpperCase(),
-    });
-    if (!bolehEdit) return { sukses: false, pesan: "Anda tidak berhak mengedit data ini." };
+    // ── Cek hak akses edit — RBAC identik dengan baca + MUI hanya data sendiri (satu aturan dgn mulaiUnggahBerkas) ──
+    const hak = await periksaHakUbahBaris(sesi, rowLama);
+    if (!hak.boleh) return { sukses: false, pesan: hak.pesan };
+    const listLayananKemenag = hak.listLayananKemenag;
+    const peranSesi = (sesi.role || "").toString().trim().toUpperCase();
 
     // ── Cek sakelar tutup (port Kode.gs baris 2618-2632) ──
-    const peranSesi = (sesi.role || "").toString().trim().toUpperCase();
-    if (peranSesi === "MUI") {
-      // MUI hanya boleh mengubah data Ustadz/Ustadzah yang DIA input sendiri (akun yang sama, bukan akun MUI lain).
-      // Data milik Kecamatan tetap hanya dilihat + diverifikasi rekomendasinya.
-      const milikSendiri = !!rowLama.dibuat_oleh_akun_id && String(rowLama.dibuat_oleh_akun_id) === String(sesi.akunId);
-      if (!milikSendiri || !layananBolehDiinputMui(rowLama.layanan)) {
-        return { sukses: false, pesan: "Akses ditolak: Akun MUI hanya dapat mengubah data Ustadz/Ustadzah yang diinputnya sendiri." };
-      }
-    }
+    // rowLama ikut dikirim: data Berkas Tidak Lengkap yang batas perbaikannya belum lewat tetap boleh
+    // diedit walau periode ditutup (plans/plan-perbaikan-btl-setelah-tutup.md).
     {
-      const keputusan = await periksaIzinInput(sesi, "edit", listLayananKemenag);
+      const keputusan = await periksaIzinInput(sesi, "edit", listLayananKemenag, rowLama);
       if (!keputusan.izin) return keputusan.respons;
     }
 
@@ -1078,7 +1060,8 @@ export async function editDataPenerimaInti(
     // Kunci (2) berlaku untuk perubahan Alamat Tugas yang berdiri sendiri (tempat tugas tetap).
     let alamatDiperbaiki = false;
     // SEMENTARA sampai masa input selesai (plans/plan-alamat-gmm-rumah-sementara.md): akun GMM boleh mengubah Alamat Tugas data GMM bertempat tugas RUMAH.
-    // Berakhir sendiri: akun GMM yang periodenya ditutup sudah ditolak di periksaIzinInput (di atas) sebelum sampai ke sini.
+    // Berakhir sendiri: setelah periode ditutup, akun GMM hanya sampai ke sini untuk data Berkas Tidak Lengkap yang batas
+    // perbaikannya belum lewat (pengecualian periksaIzinInput, K4 plans/plan-perbaikan-btl-setelah-tutup.md); data lain ditolak di atas.
     const bukaRumahGmm = alamatRumahGmmTerbuka(rowLama.layanan, rowLama.tempat_tugas, sesi.role);
     if (teks[9] !== undefined) {
       if (String(teks[9] ?? "").length > 1000) return { sukses: false, pesan: PESAN_ALAMAT_PANJANG };   // pengaman biaya pemeriksaan

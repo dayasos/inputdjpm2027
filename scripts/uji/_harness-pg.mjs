@@ -95,6 +95,8 @@ export async function muatServerPg(entriRelatif, opsi = {}) {
           });
           if (stubOpsi.length > 0) b.onResolve({ filter: new RegExp("(^|/)(" + stubOpsi.map((n) => n.replace(".ts", "")).join("|") + ")\\.ts$") }, (a) => ({ path: path.join(tmp, "stub-" + path.basename(a.path) + ".mjs") }));
           b.onResolve({ filter: /(^|\/)(setelan|validasi|master|gasDrive|storage|sesi)\.ts$/ }, (a) => {
+            // opsi.asli: modul yang dimuat ASLI walau biasanya ditiru (mis. ["setelan.ts"] untuk menguji gerbang periode input sungguhan).
+            if ((opsi.asli || []).includes(path.basename(a.path))) return undefined;
             // Berkas stub sudah ditulis SEKALI di awal (menulis ulang saat resolusi = balapan dengan pembacaan esbuild -> terbaca kosong).
             return { path: path.join(tmp, "stub-" + path.basename(a.path) + ".mjs") };
           });

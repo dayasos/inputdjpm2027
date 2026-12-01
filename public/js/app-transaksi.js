@@ -2748,8 +2748,8 @@ function halamanBerikutnya() {
     // Riwayat edit
     h += `<div id="riwayat-edit-wrap" class="mt-4 border-t border-slate-200 pt-4"><p class="text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">Riwayat Perubahan</p><div id="riwayat-edit-isi" class="text-xs text-slate-400 italic">Memuat...</div></div>`;
     // Info sakelar tutup untuk kecamatan/kemenag
-    if ((isRoleKecKem_(dataPengguna.role) || (dataPengguna.role === "MUI" && d[51] === true)) && inputDitutupGlobal) {
-      h += `<div class="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+    if ((isRoleKecKem_(dataPengguna.role) || (dataPengguna.role === "MUI" && d[51] === true)) && inputDitutupGlobal) { // BTL yg masih bisa diperbaiki: kotak biru (app-pesan-periode.js)
+      h += (window.djpmKotakInfoTutup && window.djpmKotakInfoTutup(d)) || `<div class="mt-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
         <p class="text-sm text-amber-900 font-semibold mb-1">Periode Input Telah Ditutup</p>
         <p class="text-xs text-amber-800 leading-relaxed">
           Data ini tidak dapat diubah karena periode input tahun 2027 sudah berakhir. Perubahan data hanya dapat dilakukan oleh <strong>Admin Utama Dinas Sosial Kota Medan</strong> berdasarkan surat resmi dari instansi terkait.
@@ -3246,7 +3246,7 @@ function halamanBerikutnya() {
       return;
     }
     unggahBerkasDenganIzin(
-      { kecamatan: dataAktif[10], layanan: dataAktif[7], nama: dataAktif[1], nik: dataAktif[2], folderId: dataAktif[30] },
+      { kecamatan: dataAktif[10], layanan: dataAktif[7], nama: dataAktif[1], nik: dataAktif[2], folderId: dataAktif[30], idPenerima: nomorBarisAktif },
       berkasUntukUpload
     ).then(function (hasilUpload) {
       if (!hasilUpload || !hasilUpload.sukses) {
@@ -3282,7 +3282,7 @@ function halamanBerikutnya() {
           const statusVerifData = dataAktif[32] || "Proses Verifikasi";
           // MUI: hanya data Ustadz/Ustadzah yang DIA input sendiri (dataAktif[51] dari server) dan periode terbuka.
           const muiMilikSendiri = r === "MUI" && dataAktif[51] === true && LAYANAN_INPUT_MUI.includes(String(dataAktif[7] || "").toUpperCase().trim());
-          const bolehEdit = (statusVerifData !== "Tidak Memenuhi Syarat") && (isUtama || ((isKecKem || muiMilikSendiri) && !inputDitutupGlobal));
+          const bolehEdit = (statusVerifData !== "Tidak Memenuhi Syarat") && (isUtama || ((isKecKem || muiMilikSendiri) && (!inputDitutupGlobal || !!(window.djpmPerbaikanBtlTerbuka && window.djpmPerbaikanBtlTerbuka(dataAktif))))); // BTL: plans/plan-perbaikan-btl-setelah-tutup.md
           if (bolehEdit) {
             btnEdit.classList.remove('hidden');
           } else {

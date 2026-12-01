@@ -86,6 +86,56 @@ export function subFilterGsmDari(sesi: DataSesi): SubFilterGsm {
   return "";
 }
 
+export const PESAN_TIDAK_BERHAK_EDIT = "Anda tidak berhak mengedit data ini.";
+export const PESAN_MUI_HANYA_MILIK_SENDIRI =
+  "Akses ditolak: Akun MUI hanya dapat mengubah data Ustadz/Ustadzah yang diinputnya sendiri.";
+
+/** Kolom penerima yang dibutuhkan pemeriksaan hak ubah. */
+export interface BarisHakUbah {
+  layanan?: unknown;
+  kecamatan?: unknown;
+  kelurahan?: unknown;
+  tempat_tugas?: unknown;
+  dibuat_oleh_akun_id?: unknown;
+}
+
+/**
+ * Hak MENGUBAH satu baris penerima (edit data & unggah berkas perbaikan): RBAC identik dengan baca
+ * (lolosAksesBarisLihatData) + akun MUI hanya data Ustadz/Ustadzah yang diinputnya sendiri.
+ * Dipakai editDataPenerimaInti (domains/penerima.ts) dan mulaiUnggahBerkas (domains/setelan.ts) supaya
+ * aturannya satu. Pesan penolakan sama persis dengan versi sebelum diekstrak.
+ * Sakelar periode input TIDAK diperiksa di sini (itu periksaIzinInput).
+ */
+export async function periksaHakUbahBaris(
+  sesi: DataSesi,
+  row: BarisHakUbah,
+): Promise<{ boleh: true; listLayananKemenag: string[] } | { boleh: false; pesan: string }> {
+  const { instansiPengguna, layananPengguna, listLayananKemenag } = await resolveInstansiPengguna(sesi.role);
+  if (!instansiPengguna) return { boleh: false, pesan: PESAN_TIDAK_BERHAK_EDIT };
+
+  const lolos = lolosAksesBarisLihatData({
+    instansiPengguna,
+    layananPengguna,
+    namaKecamatanPengguna: sesi.kecamatan || "",
+    kelurahanTerkunci: kelurahanTerkunciDari(sesi),
+    subFilterGsm: subFilterGsmDari(sesi),
+    listLayananKemenag,
+    layananSheet: String(row.layanan || "").toUpperCase(),
+    kecamatanSheet: String(row.kecamatan || "").toUpperCase(),
+    kelurahanSheet: String(row.kelurahan || "").toUpperCase(),
+    tempatTugasSheet: String(row.tempat_tugas || "").toUpperCase(),
+  });
+  if (!lolos) return { boleh: false, pesan: PESAN_TIDAK_BERHAK_EDIT };
+
+  if ((sesi.role || "").toString().trim().toUpperCase() === "MUI") {
+    // MUI hanya boleh mengubah data Ustadz/Ustadzah yang DIA input sendiri (akun yang sama, bukan akun MUI lain).
+    // Data milik Kecamatan tetap hanya dilihat + diverifikasi rekomendasinya.
+    const milikSendiri = !!row.dibuat_oleh_akun_id && String(row.dibuat_oleh_akun_id) === String(sesi.akunId);
+    if (!milikSendiri || !layananBolehDiinputMui(row.layanan)) return { boleh: false, pesan: PESAN_MUI_HANYA_MILIK_SENDIRI };
+  }
+  return { boleh: true, listLayananKemenag };
+}
+
 /**
  * Port 1:1 dari cascade otorisasi baris di ambilDataLihatDataHakAkses() (Kode.gs baris 1347-1380):
  * instansi+layanan+kecamatan -> lapis kelurahan-terkunci -> lapis sub-filter GSM. Diekstrak jadi

@@ -86,6 +86,10 @@
   // Sumber tunggal untuk skrip admin (app-jadwal-pesan.js), yang dimuat malas hanya untuk UTAMA.
   window.djpmRenderIsiPesan = renderIsi;
   window.djpmWaktu = { komponenWIB: komponenWIB, panjangWIB: fmtPanjang, sisa: fmtSisa };
+  // Untuk banner penutupan (app-banner-tutup-input.js): jam SERVER (bukan jam perangkat) dan waktu jadwal TUTUP yang sedang menunggu
+  // ("" = belum ada / status belum termuat). Fungsi & variabel di bawah terangkat (hoisting) sehingga aman dipanggil kapan pun.
+  window.djpmWaktu.sekarang = function () { return sekarangServer(); };
+  window.djpmWaktu.jadwalTutupISO = function () { return (st && st.jadwalTutup && st.jadwalTutup.waktuISO) || ''; };
 
   function $(id) { return document.getElementById(id); }
   // Kunci penanda disertai username: satu tab bisa dipakai bergantian beberapa akun, dan penanda
@@ -187,6 +191,7 @@
     }
     renderBannerHitung();
     renderBannerTutupPesan();
+    renderPerbaikanBtl();
     mungkinTampilkanPesan();
     aturTik();
   }
@@ -523,11 +528,126 @@
   }
 
   // ---------------------------------------------------------------------------------------------
+  // Perbaikan Berkas Tidak Lengkap setelah periode ditutup (plans/plan-perbaikan-btl-setelah-tutup.md)
+  // Salinan aturan server bolehPerbaikiSetelahTutup (_shared/periode.ts), HANYA untuk tampilan: server
+  // tetap memeriksa ulang setiap edit/unggah. Dijaga scripts/uji/perbaikan-btl-tutup.test.mjs.
+  // ---------------------------------------------------------------------------------------------
+  var STATUS_PERBAIKAN = 'Berkas Tidak Lengkap';
+  var BATAS_PERBAIKAN_SERAGAM = '2026-12-11';   // = BATAS_PERBAIKAN_SERAGAM di _shared/config.ts (dijaga uji)
+  var HARI_WA = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', "Jum'at", 'Sabtu'];
+
+  /** "YYYY-MM-DD" dari "YYYY-MM-DD[...]" atau "DD-MM-YYYY"; tanggal tidak sah -> "". */
+  function tanggalISO(nilai) {
+    var s = String(nilai == null ? '' : nilai).trim(), y, m, d, c;
+    if ((c = /^(\d{4})-(\d{2})-(\d{2})/.exec(s))) { y = c[1]; m = c[2]; d = c[3]; }
+    else if ((c = /^(\d{2})-(\d{2})-(\d{4})$/.exec(s))) { d = c[1]; m = c[2]; y = c[3]; }
+    else return '';
+    var t = new Date(Date.UTC(+y, +m - 1, +d));
+    if (t.getUTCFullYear() !== +y || t.getUTCMonth() !== +m - 1 || t.getUTCDate() !== +d) return '';
+    return y + '-' + m + '-' + d;
+  }
+  /** Tanggal hari ini di WIB menurut jam server (selisih dari respons status terakhir). */
+  function hariIniWIB(ms) {
+    var k = komponenWIB(new Date(ms == null ? sekarangServer() : ms));
+    return k.y + '-' + pad(k.mo + 1) + '-' + pad(k.d);
+  }
+  /** "Jum'at, 11 Desember 2026 pukul 23.59 WIB" */
+  function teksBatas(iso) {
+    var c = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (!c) return '';
+    var t = new Date(Date.UTC(+c[1], +c[2] - 1, +c[3]));
+    return HARI_WA[t.getUTCDay()] + ', ' + (+c[3]) + ' ' + NAMA_BULAN[+c[2] - 1] + ' ' + c[1] + ' pukul 23.59 WIB';
+  }
+  // Sebelum status pertama termuat, sumber belum diketahui: tampilkan (server yang menolak akun KHUSUS).
+  function tutupKhusus() { return !!st && st.sumber === 'KHUSUS'; }
+
+  /** Aturan murni (diuji): status BTL + batas >= hari ini + bukan tutup KHUSUS. */
+  function bolehPerbaiki(status, batas, hariIni, sumber) {
+    if (sumber === 'KHUSUS') return false;
+    if (String(status == null ? '' : status).trim() !== STATUS_PERBAIKAN) return false;
+    var b = tanggalISO(batas), h = tanggalISO(hariIni);
+    return !!b && !!h && b >= h;
+  }
+  /** Data Detail `d` (dataLengkap: [32] status, [36] batas) masih boleh diperbaiki walau periode ditutup. */
+  function perbaikanBtlTerbuka(d) {
+    if (!d) return false;
+    return bolehPerbaiki(d[32], d[36], hariIniWIB(), tutupKhusus() ? 'KHUSUS' : '');
+  }
+  /** Masa perbaikan umum masih berjalan (untuk banner & modal penutupan). */
+  function masaPerbaikanBerjalan() {
+    return !tutupKhusus() && BATAS_PERBAIKAN_SERAGAM >= hariIniWIB();
+  }
+  /** Kotak info Detail untuk data BTL yang masih bisa diperbaiki; "" = pakai kotak lama di app-transaksi.js. */
+  function kotakInfoTutup(d) {
+    if (!perbaikanBtlTerbuka(d)) return '';
+    return '<div class="mt-4 bg-sky-50 border border-sky-200 rounded-xl px-4 py-3">' +
+      '<p class="text-sm text-sky-900 font-semibold mb-1">Periode Input Telah Ditutup</p>' +
+      '<p class="text-xs text-sky-800 leading-relaxed">Data <strong>Berkas Tidak Lengkap</strong> ini masih bisa diperbaiki sampai <strong>' +
+      teksBatas(tanggalISO(d[36])) + '</strong>. Tekan <strong>Edit</strong> untuk memperbaiki, lalu tekan <strong>Laporkan Sudah Diperbaiki</strong>.</p>' +
+      '</div>';
+  }
+  window.djpmPerbaikanBtlTerbuka = perbaikanBtlTerbuka;
+  window.djpmKotakInfoTutup = kotakInfoTutup;
+  window.djpmPerbaikanBtl = { bolehPerbaiki: bolehPerbaiki, tanggalISO: tanggalISO, hariIniWIB: hariIniWIB, teksBatas: teksBatas, BATAS: BATAS_PERBAIKAN_SERAGAM };
+
+  // Banner permanen #banner-tutup: satu kalimat tambahan (teks lama tidak diubah).
+  function renderBannerTutupBtl() {
+    var banner = $('banner-tutup');
+    if (!banner) return;
+    var p = $('banner-tutup-btl');
+    if (!p) {
+      var teks = banner.querySelector('.flex-1');
+      if (!teks) return;
+      p = document.createElement('p');
+      p.id = 'banner-tutup-btl';
+      p.className = 'hidden text-xs text-amber-900 mt-1.5 break-words font-semibold';
+      teks.appendChild(p);
+    }
+    var tampil = peranTerbatas() && masaPerbaikanBerjalan();
+    p.classList.toggle('hidden', !tampil);
+    if (tampil) isiTeks(p, 'Data Berkas Tidak Lengkap masih dapat diperbaiki sampai ' + teksBatas(BATAS_PERBAIKAN_SERAGAM) + '.');
+  }
+
+  // Modal #modal-notif-tutup, daftar "Yang Anda Bisa Lakukan": butir ✓ perbaikan BTL + "Mengedit data lain".
+  var TEKS_EDIT_LAMA = 'Mengedit data yang sudah ada';
+  function renderModalTutupBtl() {
+    var modal = $('modal-notif-tutup');
+    if (!modal) return;
+    var spanEdit = modal.querySelector('[data-djpm-edit-lama]');
+    if (!spanEdit) {
+      var semua = modal.querySelectorAll('li span');
+      for (var i = 0; i < semua.length; i++) {
+        if (semua[i].textContent.trim() === TEKS_EDIT_LAMA) { spanEdit = semua[i]; break; }
+      }
+      if (!spanEdit) return;
+      spanEdit.setAttribute('data-djpm-edit-lama', '1');
+    }
+    var liEdit = spanEdit.parentNode;
+    var liBtl = $('notif-tutup-btl');
+    if (!liBtl) {
+      liBtl = document.createElement('li');
+      liBtl.id = 'notif-tutup-btl';
+      liBtl.className = 'hidden flex items-center gap-2';
+      liBtl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg><span></span>';
+      liEdit.parentNode.insertBefore(liBtl, liEdit);
+    }
+    var berjalan = peranTerbatas() && masaPerbaikanBerjalan();
+    liBtl.classList.toggle('hidden', !berjalan);
+    if (berjalan) isiTeks(liBtl.querySelector('span'), 'Memperbaiki data Berkas Tidak Lengkap sampai ' + teksBatas(BATAS_PERBAIKAN_SERAGAM));
+    isiTeks(spanEdit, berjalan ? 'Mengedit data lain' : TEKS_EDIT_LAMA);
+  }
+  function renderPerbaikanBtl() {
+    try { renderBannerTutupBtl(); renderModalTutupBtl(); } catch (_e) { /* tampilan tambahan, tidak boleh mengganggu */ }
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Izin unggah berkas (dipanggil app-transaksi.js lewat unggahBerkasDenganIzin)
   // ---------------------------------------------------------------------------------------------
-  function mulaiUnggah() {
+  // idPenerima (hanya saat EDIT data): dasar pengecualian perbaikan BTL di server bila periode sudah ditutup.
+  function mulaiUnggah(idPenerima) {
     if (typeof dataPengguna === 'undefined' || !dataPengguna || !dataPengguna.token) return Promise.resolve({ sukses: true });
-    return panggil('mulaiUnggahBerkas', [dataPengguna.token]).then(function (r) {
+    var args = idPenerima ? [dataPengguna.token, idPenerima] : [dataPengguna.token];
+    return panggil('mulaiUnggahBerkas', args).then(function (r) {
       // Hanya penolakan resmi dari aturan periode ({sukses:false, pesan}) yang menghalangi. Galat teknis
       // (ada field `error`, mis. server belum diperbarui dan menjawab "Aksi tidak diizinkan") tidak boleh
       // mematikan unggah berkas, apa pun urutan deploy frontend dan fungsi.
@@ -542,7 +662,7 @@
     });
   }
   window.unggahBerkasDenganIzin = function (konteks, berkas) {
-    return mulaiUnggah().then(function (izin) {
+    return mulaiUnggah(konteks && konteks.idPenerima).then(function (izin) {
       if (!izin.sukses) return { sukses: false, pesan: izin.pesan };
       return unggahBerkasKeDriveGAS(konteks, berkas);
     });
@@ -563,9 +683,13 @@
     // Pengingat koordinat lokasi (plans/plan-pengingat-koordinat-gmm.md): hanya akun Guru Maghrib Mengaji.
     'GURU MAGHRIB MENGAJI': ['/js/app-pengingat-koordinat-gmm.js']
   };
+  // Untuk SEMUA peran penginput (Kecamatan, setiap layanan Kemenag, MUI; bukan UTAMA/VERIFIKATOR), di samping daftar per peran di atas.
+  // Banner berjalan informasi penutupan input (permintaan user 2026-12-01).
+  var SKRIP_PETUGAS = ['/js/app-banner-tutup-input.js'];
   var skripAdminDimuat = {};
   function muatSkripAdmin() {
     var daftarSkrip = Object.prototype.hasOwnProperty.call(SKRIP_PER_PERAN, role()) ? SKRIP_PER_PERAN[role()] : null;
+    if (peranTerbatas()) daftarSkrip = (daftarSkrip || []).concat(SKRIP_PETUGAS);
     if (!daftarSkrip || typeof dataPengguna === 'undefined' || !dataPengguna.token) return;
     daftarSkrip.forEach(function (url) {
       if (skripAdminDimuat[url]) return;
@@ -602,6 +726,7 @@
   }
 
   function sesiDiterapkan() {
+    renderPerbaikanBtl();
     muatSkripAdmin();
     if (!dalamHook) jadwalkanSinkron();
   }

@@ -3,13 +3,15 @@ import { wajibSesi } from "../_shared/sesi.ts";
 import type { DataSesi } from "../_shared/sesi.ts";
 import { formatTanggalWaktuWIB } from "../_shared/tanggal.ts";
 import { TAHUN_AKTIF } from "../_shared/config.ts";
-import { daftarLayananKemenagUpper } from "../_shared/akses.ts";
+import { daftarLayananKemenagUpper, periksaHakUbahBaris } from "../_shared/akses.ts";
+import type { BarisHakUbah } from "../_shared/akses.ts";
 import { GalatBisnis, wajibUtama } from "../_shared/aksesUtama.ts";
 import { bacaIdOpsional } from "../_shared/pesanAdmin.ts";
 import { ambilPesanTerbit, ambilRingkasBaca, ambilRiwayatPesan, terbitkanDalamTrx } from "./pesanAdmin.ts";
 import {
   BATAS_PERPANJANG_MENIT,
   bersihkanCatatan,
+  bolehPerbaikiSetelahTutup,
   dalamTenggang,
   hitungAksesInput,
   parseWaktuWIB,
@@ -178,7 +180,7 @@ export async function statusInputKecKem(token: string) {
 // (sakelar khusus, master, timer, masa tenggang) hanya ada di satu tempat.
 
 export type KeputusanInput =
-  | { izin: true; tenggang: boolean; terbatas: boolean }
+  | { izin: true; tenggang: boolean; terbatas: boolean; perbaikanBtl?: boolean }
   | { izin: false; respons: { sukses: false; pesan: string } };
 
 interface BarisKonteksPenutupan {
@@ -186,12 +188,25 @@ interface BarisKonteksPenutupan {
   tutup_terakhir: Date | null;
   unggah_dimulai: Date | null;
   sekarang: Date;
+  hari_ini: string;
 }
 
+/** Kolom data yang menentukan pengecualian perbaikan Berkas Tidak Lengkap (nilai TERSIMPAN di database). */
+export interface BarisPerbaikan {
+  status_verifikasi?: unknown;
+  batas_waktu_perbaikan?: unknown;
+}
+
+/**
+ * `baris` (opsional, hanya edit/unggah): data yang akan diubah. Bila periode ditutup (bukan KHUSUS) dan data
+ * itu Berkas Tidak Lengkap dengan batas perbaikan >= hari ini WIB, izin tetap diberikan (perbaikanBtl).
+ * Input data baru ("simpan") tidak pernah memakai pengecualian ini. plans/plan-perbaikan-btl-setelah-tutup.md
+ */
 export async function periksaIzinInput(
   sesi: DataSesi,
   konteks: KonteksTolak,
   listLayananKemenag?: string[],
+  baris?: BarisPerbaikan | null,
 ): Promise<KeputusanInput> {
   const peran = (sesi.role || "").toString().trim().toUpperCase();
   if (peran === "UTAMA") return { izin: true, tenggang: false, terbatas: false };
@@ -218,13 +233,24 @@ export async function periksaIzinInput(
           where tahun = ${TAHUN_AKTIF} and jenis = 'TUTUP' and status in ('MENUNGGU', 'DIJALANKAN')
             and waktu_berlaku <= now()) as tutup_terakhir,
         (select dimulai_pada from upload_berkas_dimulai where akun_id = ${sesi.akunId}) as unggah_dimulai,
-        now() as sekarang
+        now() as sekarang,
+        to_char(now() at time zone 'Asia/Jakarta', 'YYYY-MM-DD') as hari_ini
     `;
     const k = rows[0];
     if (akses.sumber === "MASTER" && k.terakhir_oleh === PENGGUNA_TIMER) timerDari = k.tutup_terakhir;
 
     if (timerDari && dalamTenggang({ sekarang: k.sekarang, waktuTutup: timerDari, unggahDimulai: k.unggah_dimulai })) {
       return { izin: true, tenggang: true, terbatas: true };
+    }
+
+    // Hari ini WIB dari jam DATABASE (sama dengan cron cekBatasWaktuVerifikasi), bukan jam mesin fungsi.
+    if ((konteks === "edit" || konteks === "unggah") && baris && bolehPerbaikiSetelahTutup({
+      statusVerifikasi: baris.status_verifikasi,
+      batasWaktu: baris.batas_waktu_perbaikan,
+      hariIniWIB: String(k.hari_ini ?? ""),
+      sumber: akses.sumber,
+    })) {
+      return { izin: true, tenggang: false, terbatas: true, perbaikanBtl: true };
     }
   }
 
@@ -237,7 +263,11 @@ export async function periksaIzinInput(
 // Dipanggil browser TEPAT SEBELUM mengunggah berkas ke Drive (unggah berjalan browser -> GAS,
 // tidak lewat server ini). Dua fungsi: (1) menolak lebih awal bila periode sudah ditutup, supaya
 // tidak ada berkas yatim; (2) mencatat "unggah dimulai" sebagai dasar masa tenggang 5 menit.
-export async function mulaiUnggahBerkas(token: string) {
+//
+// `idPenerima` (opsional, dikirim saat EDIT data): bila periode sudah ditutup, unggah tetap diizinkan untuk data
+// Berkas Tidak Lengkap yang batas perbaikannya belum lewat DAN boleh diubah akun ini (aturan hak ubah yang sama
+// dengan editDataPenerima). Tanpa id (input data baru / layar versi lama) perilakunya sama seperti sebelumnya.
+export async function mulaiUnggahBerkas(token: string, idPenerima?: unknown) {
   let sesi;
   try {
     sesi = await wajibSesi(token);
@@ -247,7 +277,25 @@ export async function mulaiUnggahBerkas(token: string) {
 
   try {
     const keputusan = await periksaIzinInput(sesi, "unggah");
-    if (!keputusan.izin) return keputusan.respons;
+    if (!keputusan.izin) {
+      const id = Number(idPenerima);
+      if (Number.isSafeInteger(id) && id > 0) {
+        const rows = await sql<(BarisHakUbah & BarisPerbaikan)[]>`
+          select layanan, kecamatan, kelurahan, tempat_tugas, dibuat_oleh_akun_id, status_verifikasi, batas_waktu_perbaikan
+          from penerima where id = ${id} and tahun = ${TAHUN_AKTIF} limit 1
+        `;
+        if (rows.length > 0) {
+          const hak = await periksaHakUbahBaris(sesi, rows[0]);
+          if (hak.boleh) {
+            const ulang = await periksaIzinInput(sesi, "unggah", hak.listLayananKemenag, rows[0]);
+            // Jalur perbaikan BTL tidak memakai/memperbarui penanda masa tenggang.
+            if (ulang.izin) return { sukses: true, tenggang: false };
+          }
+        }
+      }
+      // Ditolak dengan pesan penutupan yang sama seperti sebelumnya (tidak membocorkan ada/tidaknya data).
+      return keputusan.respons;
+    }
 
     // Selama masa tenggang penanda TIDAK diperbarui, kalau tidak tenggang bisa diperpanjang
     // terus lewat unggahan baru.

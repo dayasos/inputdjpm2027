@@ -64,6 +64,53 @@ export function dalamTenggang(p: { sekarang: Date; waktuTutup: Date; unggahDimul
   return p.sekarang.getTime() <= p.waktuTutup.getTime() + TENGGANG_MENIT * MS_MENIT;
 }
 
+/** Status data yang masih boleh diperbaiki petugas setelah periode input ditutup. */
+export const STATUS_PERBAIKAN = "Berkas Tidak Lengkap";
+
+/**
+ * Tanggal "YYYY-MM-DD" dari batas_waktu_perbaikan (kolom date). Menerima Date (driver), "YYYY-MM-DD[...]"
+ * dan "DD-MM-YYYY". Nilai lain / tanggal tidak sah -> "" (dianggap tidak punya batas = tidak boleh).
+ */
+export function tanggalBatasISO(nilai: unknown): string {
+  let y = "", m = "", d = "";
+  if (nilai instanceof Date) {
+    if (isNaN(nilai.getTime())) return "";
+    // Kolom date dibaca driver sebagai tengah malam UTC; ambil tanggal kalendernya apa adanya.
+    return nilai.toISOString().slice(0, 10);
+  }
+  const s = String(nilai ?? "").trim();
+  let c = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (c) { y = c[1]; m = c[2]; d = c[3]; }
+  else {
+    c = /^(\d{2})-(\d{2})-(\d{4})$/.exec(s);
+    if (!c) return "";
+    d = c[1]; m = c[2]; y = c[3];
+  }
+  const t = new Date(Date.UTC(+y, +m - 1, +d));
+  if (t.getUTCFullYear() !== +y || t.getUTCMonth() !== +m - 1 || t.getUTCDate() !== +d) return "";
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Perbaikan Berkas Tidak Lengkap setelah periode input ditutup (plans/plan-perbaikan-btl-setelah-tutup.md):
+ * data BTL yang batas perbaikannya belum lewat (batas >= hari ini WIB) tetap boleh diedit dan diunggah
+ * berkasnya. Tidak berlaku bagi akun yang ditutup secara KHUSUS oleh Admin Utama (K3).
+ * Salinan klien: public/js/app-pesan-periode.js (djpmPerbaikanBtlTerbuka) -- dijaga scripts/uji/perbaikan-btl-tutup.test.mjs.
+ */
+export function bolehPerbaikiSetelahTutup(p: {
+  statusVerifikasi: unknown;
+  batasWaktu: unknown;
+  hariIniWIB: string;
+  sumber: SumberAkses;
+}): boolean {
+  if (p.sumber === "KHUSUS") return false;
+  if (String(p.statusVerifikasi ?? "").trim() !== STATUS_PERBAIKAN) return false;
+  const batas = tanggalBatasISO(p.batasWaktu);
+  const hariIni = tanggalBatasISO(p.hariIniWIB);
+  if (!batas || !hariIni) return false;
+  return batas >= hariIni;
+}
+
 const NAMA_BULAN = [
   "Januari", "Februari", "Maret", "April", "Mei", "Juni",
   "Juli", "Agustus", "September", "Oktober", "November", "Desember",
