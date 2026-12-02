@@ -25,19 +25,6 @@
   function fmt(n) { return (Number(n) || 0).toLocaleString('id-ID'); }
   function persen(a, b) { return b ? Math.round((a * 100) / b) + '%' : '0%'; }
 
-  /** Rentang siap kirim ke server (tanggal WIB, inklusif) untuk pilihan cepat. */
-  function rentangPreset(kode, sekarang) {
-    var hari = tanggalWib(sekarang || new Date());
-    if (kode === 'hari') return { dari: hari, sampai: hari };
-    if (kode === '7') return { dari: geser(hari, -6), sampai: hari };
-    if (kode === 'lalu') {
-      var awalIni = hari.slice(0, 8) + '01';
-      var akhirLalu = geser(awalIni, -1);
-      return { dari: akhirLalu.slice(0, 8) + '01', sampai: akhirLalu };
-    }
-    return { dari: hari.slice(0, 8) + '01', sampai: hari };   // 'bulan' (bawaan)
-  }
-
   function judulPanel(cakupan, tim) {
     if (cakupan === 'SAYA') return 'Hasil Kerja Saya';
     if (cakupan === 'TIM') return 'Hasil Tim ' + (tim || '');
@@ -86,7 +73,7 @@
     return ((d && d.perTim) || []).map(function (t) { var g = gMap[t.tim]; return g ? Object.assign({}, t, { total: g.total, jamKerja: g.jamKerja, luarJamKerja: g.luarJamKerja }) : t; });
   }
 
-  var api = { ringkasTiga: ringkasTiga, gabungPerOrang: gabungPerOrang, hariGabungan: hariGabungan, timGabungan: timGabungan, urutkanPerTim: urutkanPerTim, rentangPreset: rentangPreset, judulPanel: judulPanel, tanggalWib: tanggalWib, geser: geser, esc: esc, fmt: fmt, persen: persen, bukaPanel: function () { /* diganti di browser */ } };
+  var api = { ringkasTiga: ringkasTiga, gabungPerOrang: gabungPerOrang, hariGabungan: hariGabungan, timGabungan: timGabungan, urutkanPerTim: urutkanPerTim, judulPanel: judulPanel, tanggalWib: tanggalWib, geser: geser, esc: esc, fmt: fmt, persen: persen, bukaPanel: function () { /* diganti di browser */ } };
   if (!akar || !akar.document) return api;   // lingkungan uji Node: hanya bagian murni
 
   // ------------------------------------------------------------------ tampilan
@@ -95,7 +82,7 @@
   var TEKS_ATURAN = 'Jam kerja (WIB): Senin–Kamis 08.00–16.30 · Jumat 08.00–17.00. Sabtu, Minggu, dan tanggal merah dihitung luar jam kerja.';
   var TEKS_HITUNG = ' Total pekerjaan = Verifikasi Awal (1 kali per data) + Verifikasi Ulang (1 kali per data per petugas). Perbaikan oleh Admin Utama tidak dihitung.';
   var BATAS_TUNGGU_MS = 40000;
-  var st = { preset: 'bulan', dari: '', sampai: '', tim: '', data: null, status: 'idle', pesan: '', idPermintaan: 0, pembuka: null, unduh: false, fokus: '' };
+  var st = { tim: '', data: null, status: 'idle', pesan: '', idPermintaan: 0, pembuka: null, unduh: false, fokus: '' };
 
   function pengguna() { return (typeof dataPengguna !== 'undefined') ? dataPengguna : null; }
   function peran() { var p = pengguna(); return p && p.token ? String(p.role || '').trim().toUpperCase() : ''; }
@@ -247,19 +234,12 @@
       }).join('') + '</div></div>';
   }
 
-  function periodeHtml() {
-    var p = [['hari', 'Hari ini'], ['7', '7 hari'], ['bulan', 'Bulan ini'], ['lalu', 'Bulan lalu'], ['rentang', 'Rentang…']];
-    return '<div class="agr-periode" role="group" aria-label="Periode">' + p.map(function (x) { return '<button type="button" class="agr-chip" data-p="' + x[0] + '" aria-pressed="' + (st.preset === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-      (st.preset === 'rentang' ? '<div class="agr-rentang"><label>Dari <input type="date" id="agr-dari" value="' + esc(st.dari) + '"></label><label>Sampai <input type="date" id="agr-sampai" value="' + esc(st.sampai) + '"></label><button type="button" class="agr-chip" id="agr-terapkan">Terapkan</button></div>' : '');
-  }
-
   function gambar() {
     var o = dok.getElementById(ID); if (!o) return;
     var d = st.data, h = '';
     var judul = d ? judulPanel(d.cakupan, d.tim) : 'Hasil Kerja Verifikator';
     o.querySelector('#agr-judul').textContent = judul;
-    o.querySelector('#agr-sub').textContent = d ? (d.rentang.dari + ' s/d ' + d.rentang.sampai + ' · ' + d.rentang.jumlahHari + ' hari · WIB') : '';
-    h += periodeHtml();
+    o.querySelector('#agr-sub').textContent = d ? ('Keseluruhan: ' + d.rentang.dari + ' s/d ' + d.rentang.sampai + ' · ' + d.rentang.jumlahHari + ' hari · WIB') : '';
     h += '<div class="agr-aturan"><b>Aturan jam kerja.</b> ' + esc(TEKS_ATURAN) + (d ? ' Dihitung sejak ' + esc(d.mulaiDihitung) + '.' + TEKS_HITUNG : '') + '</div>';
     if (st.status === 'muat' && !d) h += '<div class="agr-pesan" role="status">Memuat…</div>';
     else if (st.status === 'gagal' && !d) h += '<div class="agr-pesan galat" role="alert">' + esc(st.pesan || 'Gagal memuat.') + '<br><button type="button" class="agr-chip" id="agr-ulang" style="margin-top:10px">Coba lagi</button></div>';
@@ -296,7 +276,7 @@
           });
         })
         .withFailureHandler(function (e) { akhir(function () { st.status = 'gagal'; st.pesan = (e && e.message) || 'Gagal memuat.'; }); })
-        .getAgregatVerifikasi(token, st.dari, st.sampai, st.tim);
+        .getAgregatVerifikasi(token, '', '', st.tim);
     } catch (e) { akhir(function () { st.status = 'gagal'; st.pesan = String((e && e.message) || e); }); }
   }
 
@@ -321,7 +301,7 @@
           else toast((res && res.pesan) || 'Gagal membuat file.');
         })
         .withFailureHandler(function (e) { selesai(); toast((e && e.message) || 'Gagal membuat file.'); })
-        .unduhRekapLemburVerifikasi(token, st.dari, st.sampai, st.tim);
+        .unduhRekapLemburVerifikasi(token, '', '', st.tim);
     } catch (e) { selesai(); toast(String((e && e.message) || e)); }
   }
 
@@ -334,32 +314,19 @@
   }
   function saatTombol(e) { if (e.key === 'Escape') { e.preventDefault(); tutup(); } }
 
-  function terapkanPreset(kode) {
-    st.preset = kode;
-    if (kode !== 'rentang') { var r = rentangPreset(kode); st.dari = r.dari; st.sampai = r.sampai; muat(); }
-    else gambar();
-  }
-
   function bukaPanel(pembuka) {
     if (!berhak()) { toast('Fitur ini khusus Admin Utama dan Verifikator.'); return; }
     suntikStyle();
     if (dok.getElementById(ID)) return;
     st.pembuka = pembuka || dok.activeElement; st.data = null; st.tim = '';
-    var r = rentangPreset('bulan'); st.preset = 'bulan'; st.dari = r.dari; st.sampai = r.sampai;
     var o = dok.createElement('div'); o.id = ID; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'agr-judul');
     o.innerHTML = '<div class="agr-kotak"><div class="agr-kepala"><div><h2 id="agr-judul">Hasil Kerja Verifikator</h2><div class="agr-sub" id="agr-sub"></div></div><button type="button" class="agr-tutup" id="agr-tutup" aria-label="Tutup">✕</button></div><div class="agr-isi" id="agr-isi"></div></div>';
     dok.body.appendChild(o);
     o.addEventListener('mousedown', function (e) { if (e.target === o) tutup(); });
     o.addEventListener('click', function (e) {
       var t = e.target;
-      var chip = t.closest && t.closest('button[data-p]'), tim = t.closest && t.closest('button[data-tim]');
+      var tim = t.closest && t.closest('button[data-tim]');
       if (t.closest && t.closest('#agr-tutup')) tutup();
-      else if (chip) terapkanPreset(chip.getAttribute('data-p'));
-      else if (t.id === 'agr-terapkan') {
-        var d = dok.getElementById('agr-dari'), s = dok.getElementById('agr-sampai');
-        if (!d || !s || !d.value || !s.value) { toast('Isi tanggal awal dan akhir.'); return; }
-        st.dari = d.value; st.sampai = s.value; muat();
-      }
       else if (tim) { var k = tim.getAttribute('data-tim'); st.tim = st.tim === k ? '' : k; st.fokus = 'button[data-tim="' + k + '"]'; muat(); }
       else if (t.closest && t.closest('button[data-semua]')) { st.tim = ''; st.fokus = 'button[data-tim]'; muat(); }
       else if (t.id === 'agr-ulang') muat();

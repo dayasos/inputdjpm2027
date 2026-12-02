@@ -190,6 +190,13 @@ test("AGREGAT (SQL nyata): hanya pemberian hasil PERTAMA oleh verifikator dihitu
   // Harian: Rabu 11 Nov 23.30 WIB tetap tanggal 11
   const h11 = ad.perHari.find((x) => x.tanggal === "2026-11-11");
   assert.deepEqual([h11.total, h11.luarJamKerja], [1, 1]);
+  // Tanpa rentang (layar dan Excel sejak 2026-12-02) = SELURUH periode: 2026-11-12 (awal pencatatan) s/d hari ini WIB, tanpa batas 93 hari
+  const kes = await AG.getAgregatVerifikasi(TOKEN.admin);
+  assert.equal(kes.rentang.dari, "2026-11-12");
+  assert.equal(kes.perHari.length, kes.rentang.jumlahHari, "satu baris per hari, dari awal pencatatan sampai hari ini");
+  const eksplisit = await AG.getAgregatVerifikasi(TOKEN.admin, kes.rentang.dari, kes.rentang.sampai);
+  assert.equal(kes.ringkasan.total, eksplisit.ringkasan.total, "tanpa rentang = rentang eksplisit yang sama");
+  assert.ok(kes.ringkasan.total < ad.ringkasan.total, "kejadian 9-11 Nov (sebelum awal pencatatan) tidak ikut terhitung");
   // Tanggal merah dari tabel
   await db.query("insert into hari_libur_verifikasi (tanggal, keterangan) values ('2026-11-10', 'uji')");
   const sa2 = await AG.getAgregatVerifikasi(TOKEN.a2, ...RENT);

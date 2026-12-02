@@ -33,7 +33,8 @@ let modeKoordinator = false, agregatGagal = false, agregatKosong = false, agrega
 function datesAntara(dari, sampai) { const out = []; const a = new Date(dari + "T00:00:00Z"); const b = new Date(sampai + "T00:00:00Z"); for (let d = a; d <= b && out.length < 45; d = new Date(d.getTime() + 86400000)) out.push(d.toISOString().slice(0, 10)); return out; }
 const NAMA_HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 function buatAgregatDasar(args) {
-  const [, dari, sampai, tim] = args;
+  const [, dari0, sampai0, tim] = args;
+  const dari = dari0 || "2026-11-02", sampai = sampai0 || "2026-11-15";   // tanpa rentang = server memberi seluruh periode (tiruan: 14 hari)
   const cakupan = peran === "UTAMA" ? "SEMUA" : (modeKoordinator ? "TIM" : "SAYA");
   const perHari = datesAntara(dari, sampai).map((t, i) => { const dow = new Date(t + "T12:00:00Z").getUTCDay(); const lib = dow === 0 || dow === 6; return { tanggal: t, hari: NAMA_HARI[dow], libur: lib, total: lib ? 3 : 10, jamKerja: lib ? 0 : 8, luarJamKerja: lib ? 3 : 2 }; });
   const o = (u, n, t, k, tot, kerja, luar, koord = false) => ({ username: u, namaLengkap: n, tim: t, koordinator: koord, aktif: true, total: tot, jamKerja: kerja, luarJamKerja: luar, dikoreksi: Math.round(tot / 20), memenuhiSyarat: Math.round(tot * 0.7), berkasTidakLengkap: Math.round(tot * 0.2), tidakMemenuhiSyarat: tot - Math.round(tot * 0.7) - Math.round(tot * 0.2) });
@@ -164,10 +165,10 @@ try {
   await klik("#djpm-badge-verifikasi [data-agr]");
   await tungguPanel();
   let teks = await teksPanel();
-  const harapan = await js("djpmAgregatVerifikasi.rentangPreset('bulan')");
+
   const q1 = terakhir("getAgregatVerifikasi");
   cek("SAYA: panel terbuka berjudul 'Hasil Kerja Saya'", /Hasil Kerja Saya/.test(teks), teks.slice(0, 120));
-  cek("SAYA: permintaan memuat token sesi, rentang bulan ini (WIB), dan tim kosong", !!q1 && q1.args[0] === "TOKEN-UJI" && q1.args[1] === harapan.dari && q1.args[2] === harapan.sampai && q1.args[3] === "", JSON.stringify({ q1, harapan }));
+  cek("SAYA: permintaan memuat token sesi, TANPA rentang tanggal (server memberi seluruh periode), dan tim kosong", !!q1 && q1.args[0] === "TOKEN-UJI" && q1.args[1] === "" && q1.args[2] === "" && q1.args[3] === "", JSON.stringify(q1));
   cek("SAYA: tiga angka utama: Verifikasi Awal 142 (96 jam kerja, 46 luar), Verifikasi Ulang 20 (12, 8), Total pekerjaan 162 (108, 54 lembur)",
     /Verifikasi Awal\s*142\s*jam kerja 96\s*luar jam kerja 46/.test(teks) && /Verifikasi Ulang\s*20\s*jam kerja 12\s*luar jam kerja 8/.test(teks) && /Total pekerjaan\s*162\s*jam kerja 108\s*luar jam kerja \(lembur\) 54/.test(teks), teks.slice(0, 500));
   cek("SAYA: baris verifikasi ulang: Sesuai 17, Dikoreksi saat ulang 3, Sisa tugas 5", /Verifikasi ulang\s*Sesuai\s*17\s*Dikoreksi saat ulang\s*3\s*Sisa tugas\s*5/.test(teks), teks.slice(300, 900));
@@ -182,27 +183,14 @@ try {
   cek("SAYA: tabel harian dan bagan ada", /Rincian harian/.test(teks) && (await js("!!" + OV + ".querySelector('.agr-bagan')")) === true);
   await kirim("Page.captureScreenshot", { format: "png" }).then((s) => fs.writeFileSync(path.join(os.tmpdir(), "djpm_agregat_saya.png"), Buffer.from(s.result.data, "base64")));
 
-  // periode
-  const n0 = hitung("getAgregatVerifikasi");
-  await klik("button[data-p='hari']");
-  await tungguSampai("document.querySelector('#djpm-agr-overlay button[data-p=\"hari\"]').getAttribute('aria-pressed') === 'true'", "chip hari ini");
-  await tidur(700);
-  const qh = terakhir("getAgregatVerifikasi"), hariIni = await js("djpmAgregatVerifikasi.rentangPreset('hari')");
-  cek("Periode 'Hari ini' mengirim permintaan baru dengan dari = sampai = hari ini (WIB)", hitung("getAgregatVerifikasi") === n0 + 1 && qh.args[1] === hariIni.dari && qh.args[2] === hariIni.sampai, JSON.stringify(qh));
-  await klik("button[data-p='lalu']"); await tidur(700);
-  const ql = terakhir("getAgregatVerifikasi"), lalu = await js("djpmAgregatVerifikasi.rentangPreset('lalu')");
-  cek("Periode 'Bulan lalu' = tanggal 1 sampai akhir bulan lalu", ql.args[1] === lalu.dari && ql.args[2] === lalu.sampai && /^\d{4}-\d{2}-01$/.test(lalu.dari), JSON.stringify({ ql, lalu }));
-  await klik("button[data-p='rentang']"); await tidur(300);
-  await js("document.getElementById('agr-dari').value = '2026-11-09'; document.getElementById('agr-sampai').value = '2026-11-15'; true");
-  await klik("#agr-terapkan"); await tidur(700);
-  const qr = terakhir("getAgregatVerifikasi");
-  cek("Rentang sendiri: tanggal yang diisi terkirim apa adanya", qr.args[1] === "2026-11-09" && qr.args[2] === "2026-11-15", JSON.stringify(qr));
-  cek("Rentang sendiri: bagan harian memuat 7 hari", (await js(OV + ".querySelectorAll('.agr-hari').length")) === 7);
+  // periode: pilihan bulan ini/bulan lalu/rentang DIHAPUS (2026-12-02); selalu data keseluruhan
+  cek("Tidak ada pilihan periode (hari ini/7 hari/bulan ini/bulan lalu/rentang) maupun isian tanggal", (await js("!" + OV + ".querySelector('button[data-p], #agr-dari, #agr-sampai, #agr-terapkan') && !/Bulan lalu|Bulan ini|Rentang/.test(" + OV + ".textContent)")) === true);
+  cek("Subjudul menyebut data keseluruhan", /Keseluruhan: /.test(await js("document.getElementById('agr-sub').textContent")));
 
   // Excel
   await klik("#agr-unduh"); await tidur(900);
   const qx = terakhir("unduhRekapLemburVerifikasi");
-  cek("Unduh Excel memanggil unduhRekapLemburVerifikasi dengan token dan periode yang sedang tampil", !!qx && qx.args[0] === "TOKEN-UJI" && qx.args[1] === "2026-11-09" && qx.args[2] === "2026-11-15", JSON.stringify(qx));
+  cek("Unduh Excel memanggil unduhRekapLemburVerifikasi dengan token, tanpa rentang tanggal (keseluruhan)", !!qx && qx.args[0] === "TOKEN-UJI" && qx.args[1] === "" && qx.args[2] === "", JSON.stringify(qx));
   cek("Tombol Unduh Excel kembali aktif sesudah selesai", (await js("!document.getElementById('agr-unduh').disabled")) === true);
 
   // Esc menutup; fokus kembali

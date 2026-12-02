@@ -12,6 +12,7 @@ import {
   type KejadianUlang,
   susunAgregat,
   susunUlang,
+  rentangKeseluruhan,
   tafsirRentang,
   tentukanCakupan,
 } from "../_shared/agregatInti.ts";
@@ -68,7 +69,10 @@ async function hitung(token: string, dari: unknown, sampai: unknown, timDiminta:
   const peran = String(sesi.role || "").trim().toUpperCase();
   if (peran !== "UTAMA" && peran !== "VERIFIKATOR") return { galat: "Fitur ini khusus Admin Utama dan Verifikator." };
 
-  const r = tafsirRentang(dari, sampai, hariIniWib());
+  // Tanpa dari/sampai (layar dan Excel sekarang selalu begitu) = SELURUH periode sejak MULAI_DIHITUNG s/d hari ini. Rentang eksplisit tetap
+  // dilayani untuk klien lama yang masih terbuka dan untuk uji.
+  const tanpaRentang = (dari === undefined || dari === null || dari === "") && (sampai === undefined || sampai === null || sampai === "");
+  const r = tanpaRentang ? { ok: true as const, rentang: rentangKeseluruhan(MULAI_DIHITUNG, hariIniWib()) } : tafsirRentang(dari, sampai, hariIniWib());
   if (!r.ok) return { galat: r.pesan };
 
   const rowsAkun = await sql`
@@ -232,7 +236,7 @@ async function hitung(token: string, dari: unknown, sampai: unknown, timDiminta:
 /** Dipakai uji (pola sama dengan pembagianUlangExcel.ambilDataPembagian): angka sebenarnya dari SQL tanpa membuat berkas Excel. */
 export { hitung as hitungAgregat };
 
-/** getAgregatVerifikasi(token, dari, sampai, tim): dari/sampai "yyyy-mm-dd" (WIB, inklusif; kosong = bulan ini); tim hanya dipakai Admin Utama. */
+/** getAgregatVerifikasi(token, dari, sampai, tim): dari/sampai "yyyy-mm-dd" (WIB, inklusif; KOSONG = seluruh periode sejak MULAI_DIHITUNG s/d hari ini); tim hanya dipakai Admin Utama. */
 export async function getAgregatVerifikasi(token: string, dari?: string, sampai?: string, tim?: string) {
   try {
     const h = await hitung(token, dari, sampai, tim, false);

@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  adalahJamKerja, konfigBawaan, bangunKonfig, lokalWib, tafsirRentang, tentukanCakupan, susunAgregat, waktuKeDtk, daftarTanggal, MAKS_HARI_RENTANG, susunUlang, gabungkan,
+  adalahJamKerja, konfigBawaan, bangunKonfig, lokalWib, tafsirRentang, rentangKeseluruhan, tentukanCakupan, susunAgregat, waktuKeDtk, daftarTanggal, MAKS_HARI_RENTANG, susunUlang, gabungkan,
 } from "../../supabase/functions/api/_shared/agregatInti.ts";
 
 // Waktu WIB yang mudah dibaca. Catatan kalender: 12 Nov 2026 = Kamis.
@@ -73,6 +73,18 @@ test("RENTANG: bawaan awal bulan s/d hari ini; batas inklusif WIB; validasi", ()
   assert.equal(tafsirRentang("2026-08-01", "2026-11-01", "2026-11-12").ok, true, "tepat 93 hari masih boleh");
   assert.equal(tafsirRentang("2026-08-01", "2026-11-02", "2026-11-12").ok, false, "94 hari ditolak");
   assert.equal(MAKS_HARI_RENTANG, 93);
+});
+
+test("RENTANG KESELURUHAN: dari awal pencatatan s/d hari ini WIB, tanpa batas 93 hari; sebelum awal pencatatan = satu hari", () => {
+  const r = rentangKeseluruhan("2026-11-12", "2026-12-02");
+  assert.equal(r.dari, "2026-11-12"); assert.equal(r.sampai, "2026-12-02"); assert.equal(r.jumlahHari, 21);
+  assert.equal(r.awalUtc.toISOString(), "2026-11-11T17:00:00.000Z");
+  assert.equal(r.akhirUtcEksklusif.toISOString(), "2026-12-02T17:00:00.000Z");
+  const panjang = rentangKeseluruhan("2026-11-12", "2027-04-30");
+  assert.ok(panjang.jumlahHari > MAKS_HARI_RENTANG, "lebih dari 93 hari tidak ditolak");
+  assert.equal(panjang.jumlahHari, daftarTanggal("2026-11-12", "2027-04-30").length);
+  const dini = rentangKeseluruhan("2026-11-12", "2026-11-10");
+  assert.deepEqual([dini.dari, dini.sampai, dini.jumlahHari], ["2026-11-12", "2026-11-12", 1]);
 });
 
 const AKUN = [

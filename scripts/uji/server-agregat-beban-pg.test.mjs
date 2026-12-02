@@ -215,6 +215,12 @@ test("ENDPOINT UNDUH (ExcelJS asli): unduhRekapLemburVerifikasi menghasilkan .xl
   assert.equal(ws.getRow(7).getCell(9).numFmt, "0%");
   assert.equal(ws.getRow(7).getCell(13).numFmt, "0%", "% Selesai Verifikasi Ulang (berkas asli)"); assert.notEqual(ws.getRow(7).getCell(12).numFmt, "0%", "Sisa Ulang bukan persen (berkas asli)");
   assert.equal(baris.find((x) => x[1] === USER.v3)[5], "-");
+  // Tanpa rentang (cara layar sekarang memanggil) = seluruh periode sejak 2026-11-12; berkas sah dan nama file memuat tanggalnya
+  const kes = await AGX.unduhRekapLemburVerifikasi(TOKEN.admin, "", "", "");
+  assert.equal(kes.sukses, true, JSON.stringify(kes).slice(0, 300));
+  assert.match(kes.namaFile, /^Rekap Verifikasi Semua Tim 2026-11-12 sd [0-9]{4}-[0-9]{2}-[0-9]{2}[.]xlsx$/);
+  const wbK = new ExcelJS.Workbook(); await wbK.xlsx.load(Buffer.from(kes.base64, "base64"));
+  assert.deepEqual(wbK.worksheets.map((x) => x.name), ["Rekap", "Beban Tugas", "Per Hari", "Aturan"]);
   const ditolak = await AGX.unduhRekapLemburVerifikasi(TOKEN.kec, ...RENT, "");
   assert.equal(ditolak.sukses, false); assert.match(ditolak.pesan, /khusus Admin Utama dan Verifikator/);
   const tim = await AGX.unduhRekapLemburVerifikasi(TOKEN.v1, ...RENT, "");

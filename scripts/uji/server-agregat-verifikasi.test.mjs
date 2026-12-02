@@ -122,7 +122,7 @@ test("RENTANG: tidak valid / terlalu panjang ditolak sebelum membaca riwayat; ba
   assert.equal(db().panggilan.filter((x) => x.teks.includes("riwayat_verifikasi")).length, 0);
   const b = await ambil();
   assert.equal(b.sukses, true);
-  assert.match(b.rentang.dari, /^\d{4}-\d{2}-01$/);
+  assert.equal(b.rentang.dari, "2026-11-12", "tanpa rentang = seluruh periode sejak awal pencatatan (bukan awal bulan)");
 });
 
 test("PRIVASI: hasil hanya angka/tanggal/identitas verifikator; tidak ada data penerima; aksi hanya MEMBACA", async () => {

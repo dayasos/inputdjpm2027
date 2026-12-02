@@ -74,13 +74,23 @@ function tambahHari(t: string, n: number): string {
 
 export function daftarTanggal(dari: string, sampai: string): string[] {
   const out: string[] = [];
-  for (let t = dari; t <= sampai; t = tambahHari(t, 1)) { out.push(t); if (out.length > 400) break; }
+  for (let t = dari; t <= sampai; t = tambahHari(t, 1)) { out.push(t); if (out.length > 800) break; }
   return out;
+}
+
+/** Seluruh periode: dari tanggal mulai dihitung s/d hari ini (WIB), tanpa batas jumlah hari. Dipakai panel dan Excel (permintaan user 2026-12-02: pilihan bulan/rentang dihapus). Hari ini sebelum mulai -> satu hari (mulai). */
+export function rentangKeseluruhan(mulai: string, hariIni: string): Rentang {
+  const s = hariIni < mulai ? mulai : hariIni;
+  return {
+    dari: mulai, sampai: s, jumlahHari: daftarTanggal(mulai, s).length,
+    awalUtc: new Date(mulai + "T00:00:00+07:00"),
+    akhirUtcEksklusif: new Date(tambahHari(s, 1) + "T00:00:00+07:00"),
+  };
 }
 
 export interface Rentang { dari: string; sampai: string; awalUtc: Date; akhirUtcEksklusif: Date; jumlahHari: number }
 
-/** Kosong kedua-duanya = awal bulan ini s/d hari ini (WIB). Tanggal WIB inklusif di kedua ujung. Maksimal 93 hari. */
+/** Rentang EKSPLISIT (klien lama/uji): tanggal WIB inklusif di kedua ujung, maksimal 93 hari. Kosong kedua-duanya = awal bulan ini s/d hari ini; layar dan Excel kini memakai rentangKeseluruhan. */
 export function tafsirRentang(dari: unknown, sampai: unknown, hariIni: string): { ok: true; rentang: Rentang } | { ok: false; pesan: string } {
   const ada = (v: unknown) => v !== undefined && v !== null && v !== "";
   if ((ada(dari) && typeof dari !== "string") || (ada(sampai) && typeof sampai !== "string")) return { ok: false, pesan: "Rentang tanggal tidak valid (format yyyy-mm-dd)." };
