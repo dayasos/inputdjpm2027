@@ -128,3 +128,66 @@ test("ekspor lama tetap ada (tidak merusak pemakai djpmCover lainnya)", () => {
   for (const k of ["muatLogo", "bersihkanTeks", "gambarCover", "bangunPdf", "MAKS_HALAMAN_PER_BERKAS"]) assert.ok(k in C, k);
   assert.equal(C.MAKS_HALAMAN_PER_BERKAS, 150, "batas halaman per berkas tidak diubah");
 });
+
+// ------------------------------ Saringan PENGINPUT (khusus Admin Utama; plans/plan-cover-saring-penginput.md) ------------------------------
+const P = (nama, kec, kel, lay, peng) => ({ ...R(kec, kel, lay, nama), penginput: peng });
+const DATA_P = [
+  P("M1", "MEDAN AMPLAS", "TIMBANG DELI", "USTADZ", "MUI"),
+  P("M2", "MEDAN DENAI", "BINJAI", "USTADZAH", "MUI"),
+  P("K1", "MEDAN AMPLAS", "TIMBANG DELI", "USTADZ", "KECAMATAN"),
+  P("K2", "MEDAN DENAI", "BINJAI", "IMAM MASJID", "KECAMATAN"),
+  P("G1", "MEDAN DENAI", "BINJAI", "GURU MAGHRIB MENGAJI", "KEMENAG"),
+  P("A1", "MEDAN AMPLAS", "TIMBANG DELI", "PENGURUS GEREJA", "UTAMA"),
+  P("X1", "MEDAN AMPLAS", "TIMBANG DELI", "USTADZ", ""),          // data tanpa penginput
+  P("X2", "MEDAN AMPLAS", "TIMBANG DELI", "USTADZ", " MUI "),     // spasi liar pada data tetap terbaca MUI
+];
+
+test("penginput: daftar pilihan hanya memuat kategori yang ADA pada data, urutan tetap, berlabel ramah", () => {
+  assert.deepEqual(C.daftarPenginput(DATA_P), [
+    { nilai: "MUI", label: "Input MUI" }, { nilai: "KECAMATAN", label: "Input Kecamatan" },
+    { nilai: "KEMENAG", label: "Input Kemenag" }, { nilai: "UTAMA", label: "Input Admin Utama" },
+  ]);
+  assert.deepEqual(C.daftarPenginput(DATA_P.filter((r) => r.penginput.trim() === "MUI")).map((k) => k.nilai), ["MUI"]);
+});
+
+test("penginput: data TANPA field penginput (bukan Admin Utama, data 2026, cache lama) -> tidak ada pilihan sama sekali", () => {
+  assert.deepEqual(C.daftarPenginput(DATA), []);
+  assert.deepEqual(C.daftarPenginput([]), []);
+  assert.deepEqual(C.daftarPenginput(DATA_P.map((r) => ({ ...r, penginput: "" }))), [], "semua kosong (arsip) -> tidak ada pilihan");
+});
+
+test("penginput: saringan hanya mengembalikan baris kategori itu; kosong = semua; tanpa argumen ke-5 = perilaku lama", () => {
+  assert.equal(nama(C.saringCover(DATA_P, "", "", "", "MUI")), "M1,M2,X2");
+  assert.equal(nama(C.saringCover(DATA_P, "", "", "", "KECAMATAN")), "K1,K2");
+  assert.equal(nama(C.saringCover(DATA_P, "", "", "", "KEMENAG")), "G1");
+  assert.equal(C.saringCover(DATA_P, "", "", "", "").length, DATA_P.length);
+  assert.equal(C.saringCover(DATA_P, "", "", "").length, DATA_P.length, "pemanggilan 4 argumen tetap bekerja");
+  assert.equal(C.saringCover(DATA_P, "", "", "", "   ").length, DATA_P.length, "spasi saja dianggap kosong");
+});
+
+test("penginput: nilai TIDAK dikenal menghasilkan daftar KOSONG (bukan semua data)", () => {
+  for (const asing of ["mui", "Mui", "ADMIN", "INPUT-MUI", "constructor", "__proto__", "MUI,KECAMATAN"]) {
+    assert.equal(C.saringCover(DATA_P, "", "", "", asing).length, 0, asing);
+  }
+});
+
+test("penginput: data tanpa field penginput + saringan MUI -> kosong (tidak diam-diam mengunduh semuanya)", () => {
+  assert.equal(C.saringCover(DATA, "", "", "", "MUI").length, 0);
+});
+
+test("penginput: digabung dengan kecamatan, kelurahan, dan layanan (semua syarat harus terpenuhi)", () => {
+  assert.equal(nama(C.saringCover(DATA_P, "MEDAN AMPLAS", "", "", "MUI")), "M1,X2");
+  assert.equal(nama(C.saringCover(DATA_P, "", "", "USTADZAH", "MUI")), "M2");
+  assert.equal(nama(C.saringCover(DATA_P, "", C.kunciKelurahan("MEDAN DENAI", "BINJAI"), "", "MUI")), "M2");
+  assert.equal(nama(C.saringCover(DATA_P, "MEDAN DENAI", C.kunciKelurahan("MEDAN DENAI", "BINJAI"), "USTADZAH", "MUI")), "M2");
+  assert.equal(C.saringCover(DATA_P, "MEDAN DENAI", "", "USTADZ", "MUI").length, 0, "kombinasi tanpa hasil -> kosong");
+});
+
+test("penginput: nama berkas memuat penanda hanya bila penginput dipilih; tanpa itu SAMA PERSIS seperti sebelumnya", () => {
+  assert.equal(C.namaDasarBerkas("", "", "", "2026-12-04", "MUI"), "Cover-Berkas_SEMUA-KECAMATAN_SEMUA-KELURAHAN_SEMUA-LAYANAN_INPUT-MUI_2026-12-04");
+  assert.equal(C.namaDasarBerkas("MEDAN AMPLAS", "TIMBANG DELI", "USTADZ", "2026-12-04", "MUI"), "Cover-Berkas_MEDAN-AMPLAS_TIMBANG-DELI_USTADZ_INPUT-MUI_2026-12-04");
+  for (const kosong of [undefined, null, ""]) {
+    assert.equal(C.namaDasarBerkas("", "", "", "2026-12-04", kosong), "Cover-Berkas_SEMUA-KECAMATAN_SEMUA-KELURAHAN_SEMUA-LAYANAN_2026-12-04");
+  }
+  assert.ok(!/[\\/:*?"<>|]/.test(C.namaDasarBerkas("", "", "", "2026-12-04", "..\\x:y*z")), "karakter terlarang dibersihkan");
+});

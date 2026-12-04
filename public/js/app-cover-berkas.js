@@ -308,18 +308,43 @@
     return pasangan;
   }
 
+  // Penginput (khusus Admin Utama; plans/plan-cover-saring-penginput.md). Nilai = kategori yang dikirim server pada field `penginput`
+  // tiap baris Data Detail (hanya Admin Utama yang menerimanya). Urutan di sini = urutan pilihan di dropdown.
+  var KATEGORI_PENGINPUT = [
+    { nilai: 'MUI', label: 'Input MUI' },
+    { nilai: 'KECAMATAN', label: 'Input Kecamatan' },
+    { nilai: 'KEMENAG', label: 'Input Kemenag' },
+    { nilai: 'UTAMA', label: 'Input Admin Utama' }
+  ];
+  function kategoriPenginputDikenal(nilai) {
+    for (var i = 0; i < KATEGORI_PENGINPUT.length; i++) if (KATEGORI_PENGINPUT[i].nilai === nilai) return true;
+    return false;
+  }
+  /** Kategori penginput yang ADA pada data (urut tetap). Kosong bila tidak ada baris yang membawa field `penginput` (bukan Admin Utama, data 2026, cache lama). */
+  function daftarPenginput(daftar) {
+    var ada = {};
+    for (var i = 0; i < daftar.length; i++) {
+      var v = teksTrim(daftar[i].penginput);
+      if (v) ada[v] = true;
+    }
+    return KATEGORI_PENGINPUT.filter(function (k) { return ada[k.nilai] === true; });
+  }
+
   /**
-   * Menyaring baris cover. kec / lay = nama (kosong = semua); kel = nilai opsi "KEC||KEL" (kosong = semua kelurahan).
-   * Nilai kel yang tidak dikenal menghasilkan daftar KOSONG (bukan semua), supaya salah nilai tidak mengunduh seluruh data.
+   * Menyaring baris cover. kec / lay = nama (kosong = semua); kel = nilai opsi "KEC||KEL" (kosong = semua kelurahan);
+   * peng = kategori penginput (kosong = semua).
+   * Nilai kel atau peng yang tidak dikenal menghasilkan daftar KOSONG (bukan semua), supaya salah nilai tidak mengunduh seluruh data.
    */
-  function saringCover(daftar, kec, kel, lay) {
-    var kecT = teksTrim(kec), layT = teksTrim(lay);
+  function saringCover(daftar, kec, kel, lay, peng) {
+    var kecT = teksTrim(kec), layT = teksTrim(lay), pengT = teksTrim(peng);
     var pasangan = kel ? uraiKunciKelurahan(kel) : null;
     if (kel && !pasangan) return [];
+    if (pengT && !kategoriPenginputDikenal(pengT)) return [];
     return daftar.filter(function (r) {
       if (kecT && teksTrim(r.kecamatan) !== kecT) return false;
       if (pasangan && (teksTrim(r.kecamatan) !== pasangan.kec || teksTrim(r.kelurahan) !== pasangan.kel)) return false;
       if (layT && teksTrim(r.layanan) !== layT) return false;
+      if (pengT && teksTrim(r.penginput) !== pengT) return false;
       return true;
     });
   }
@@ -331,9 +356,10 @@
     return { kec: teksTrim(kec), kelTeks: '' };
   }
 
-  function namaDasarBerkas(kec, kelTeks, lay, tanggal) {
+  /** peng (opsional) = kategori penginput terpilih; bila kosong nama berkas SAMA PERSIS seperti sebelum saringan penginput ada. */
+  function namaDasarBerkas(kec, kelTeks, lay, tanggal, peng) {
     return 'Cover-Berkas_' + (kec ? namaAman(kec, 30) : 'SEMUA-KECAMATAN') + '_' + (kelTeks ? namaAman(kelTeks, 30) : 'SEMUA-KELURAHAN') +
-      '_' + (lay ? namaAman(lay, 30) : 'SEMUA-LAYANAN') + '_' + tanggal;
+      '_' + (lay ? namaAman(lay, 30) : 'SEMUA-LAYANAN') + (peng ? '_' + namaAman('INPUT-' + peng, 30) : '') + '_' + tanggal;
   }
 
   global.djpmCover = {
@@ -343,6 +369,8 @@
     bangunPdf: bangunPdf,
     namaAman: namaAman,
     daftarKelurahan: daftarKelurahan,
+    daftarPenginput: daftarPenginput,
+    KATEGORI_PENGINPUT: KATEGORI_PENGINPUT,
     saringCover: saringCover,
     kunciKelurahan: kunciKelurahan,
     uraiKunciKelurahan: uraiKunciKelurahan,
@@ -517,6 +545,20 @@
     isiKelurahan();
     kotak.appendChild(labelKec); kotak.appendChild(labelKel); kotak.appendChild(labelLay);
 
+    // Penginput: HANYA Admin Utama, dan hanya bila data membawa keterangan penginput (server tidak mengirimnya ke peran lain, data 2026
+    // tidak punya, dan respons cache lama belum memuatnya) -> tanpa itu dialog persis seperti sebelumnya.
+    var daftarPeng = String(dataPengguna.role || '').toUpperCase() === 'UTAMA' ? daftarPenginput(daftar) : [];
+    var selPeng = null;
+    if (daftarPeng.length > 0) {
+      var labelPeng = el('label', 'block text-xs font-semibold text-slate-600 mt-3', 'Penginput');
+      selPeng = el('select', 'mt-1 w-full text-xs p-2.5 border border-slate-300 rounded-lg bg-white');
+      labelPeng.appendChild(selPeng);
+      selPeng.appendChild(new Option('Semua penginput', ''));
+      daftarPeng.forEach(function (k) { selPeng.appendChild(new Option(k.label, k.nilai)); });
+      kotak.appendChild(labelPeng);
+    }
+    function nilaiPenginput() { return selPeng ? selPeng.value : ''; }
+
     var info = el('p', 'text-xs font-semibold text-slate-700 mt-4');
     var catatan = el('p', 'text-[11px] text-slate-500 mt-1', 'Cetak di kertas A4.');
     var progres = el('p', 'text-[11px] text-sky-700 mt-2 hidden');
@@ -529,7 +571,7 @@
     kotak.appendChild(baris);
     latar.appendChild(kotak);
 
-    function terpilih() { return saringCover(daftar, selKec.value, selKel.value, selLay.value); }
+    function terpilih() { return saringCover(daftar, selKec.value, selKel.value, selLay.value, nilaiPenginput()); }
     function perbarui() {
       var n = terpilih().length;
       var bagian = Math.ceil(n / MAKS_HALAMAN_PER_BERKAS);
@@ -541,6 +583,7 @@
     selKec.addEventListener('change', function () { isiKelurahan(); perbarui(); });
     selKel.addEventListener('change', perbarui);
     selLay.addEventListener('change', perbarui);
+    if (selPeng) selPeng.addEventListener('change', perbarui);
     perbarui();
 
     btnBatal.addEventListener('click', function () {
@@ -548,25 +591,26 @@
       tutupDialog();
     });
     latar.addEventListener('mousedown', function (e) { if (e.target === latar && !sedangMenyusun) tutupDialog(); });
-    btnUnduh.addEventListener('click', function () { jalankanSemua(terpilih(), selKec.value, selKel.value, selLay.value, { btnUnduh: btnUnduh, btnBatal: btnBatal, progres: progres, selKec: selKec, selKel: selKel, selLay: selLay, perbarui: perbarui }); });
+    btnUnduh.addEventListener('click', function () { jalankanSemua(terpilih(), selKec.value, selKel.value, selLay.value, nilaiPenginput(), { btnUnduh: btnUnduh, btnBatal: btnBatal, progres: progres, selKec: selKec, selKel: selKel, selLay: selLay, selPeng: selPeng, perbarui: perbarui }); });
 
     document.body.appendChild(latar);
     document.addEventListener('keydown', tekanTombolDialog, true);
     selKec.focus();
   }
 
-  function jalankanSemua(daftar, kec, kel, lay, ui) {
+  function jalankanSemua(daftar, kec, kel, lay, peng, ui) {
     if (sedangMenyusun || daftar.length === 0) return;
     if (!bolehMemakai()) { toast('Sesi berakhir. Silakan masuk kembali.', 'gagal'); return; }
     sedangMenyusun = true; batalkan = false; aturTombol(true);
     ui.btnUnduh.disabled = true; ui.selKec.disabled = true; ui.selKel.disabled = true; ui.selLay.disabled = true;
+    if (ui.selPeng) ui.selPeng.disabled = true;
     ui.btnBatal.textContent = 'Batalkan';
     ui.progres.classList.remove('hidden');
     ui.progres.textContent = 'Menyiapkan pustaka PDF...';
 
     var jumlahBagian = Math.ceil(daftar.length / MAKS_HALAMAN_PER_BERKAS);
     var pilihan = uraiPilihanCover(kec, kel);
-    var dasarNama = namaDasarBerkas(pilihan.kec, pilihan.kelTeks, lay, tanggalIso());
+    var dasarNama = namaDasarBerkas(pilihan.kec, pilihan.kelTeks, lay, tanggalIso(), peng);
     var totalSelesai = 0;
 
     function akhiri(pesan, jenis) {

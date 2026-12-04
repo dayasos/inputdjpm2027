@@ -2,6 +2,7 @@ import { sql } from "../_shared/db.ts";
 import { wajibSesi } from "../_shared/sesi.ts";
 import { SS_ID_PENYIMPANAN, TAHUN_AKTIF } from "../_shared/config.ts";
 import {
+  kategoriPenginput,
   kelurahanTerkunciDari,
   lolosAksesBarisLihatData,
   resolveInstansiPengguna,
@@ -296,7 +297,23 @@ export async function ambilDataDetail(token: string, tahun?: number) {
     // pernah dicoba di ambilDataLihatDataHakAkses dan menyebabkan insiden produksi) — tarik
     // semua baris tahun aktif, filter akses di kode, sampai ada cara uji lokal yang layak
     // sebelum optimasi semacam itu diulang.
-    const rows = await sql`
+    //
+    // Penginput (plans/plan-cover-saring-penginput.md): HANYA Admin Utama (SUPERADMIN) yang menerima kategori penginput tiap baris
+    // (dipakai saringan "Penginput" di dialog Unduh Cover PDF). Peran lain memakai kueri lama APA ADANYA dan bentuk barisnya tidak berubah.
+    const sertakanPenginput = instansiPengguna === "SUPERADMIN";
+    const rows = sertakanPenginput
+      ? await sql`
+        select d.nama, d.nik, d.jenis_kelamin, d.tempat_lahir, d.tanggal_lahir, d.alamat, d.layanan,
+               d.tempat_tugas, d.alamat_tugas, d.kecamatan, d.kelurahan, d.nama_rekening, d.nomor_rekening,
+               d.kantor_cabang, d.no_kontak, d.status_bpjs_tk, d.umur, d.status, d.tgl_status,
+               a.role as penginput_role
+        from data_detail d
+        left join penerima p on p.id = d.penerima_id and p.tahun = d.tahun
+        left join akun a on a.id = p.dibuat_oleh_akun_id
+        where d.tahun = ${tahunDiminta}
+        order by d.id
+      `
+      : await sql`
       select nama, nik, jenis_kelamin, tempat_lahir, tanggal_lahir, alamat, layanan,
              tempat_tugas, alamat_tugas, kecamatan, kelurahan, nama_rekening, nomor_rekening,
              kantor_cabang, no_kontak, status_bpjs_tk, umur, status, tgl_status
@@ -353,6 +370,7 @@ export async function ambilDataDetail(token: string, tahun?: number) {
           tglStatus: row.tgl_status,
           tanggalSk,
         }),
+        ...(sertakanPenginput ? { penginput: kategoriPenginput(row.penginput_role, listLayananKemenag) } : {}),
       });
     }
 

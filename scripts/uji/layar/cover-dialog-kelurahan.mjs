@@ -87,7 +87,7 @@ async function siapkanHalaman() {
   // Aplikasi menyimpan cache data (SWR) di sessionStorage; bersihkan agar data tiruan baru dipakai (sesi tiruan dipasang ulang oleh skrip awal).
   try { await js("sessionStorage.clear(); true"); } catch { /* halaman kosong */ }
   await kirim("Page.navigate", { url: BASE + "/" });
-  await tungguSampai("!!(document.getElementById('btn-data-detail')) && document.getElementById('modal-login').classList.contains('hidden')", "app siap");
+  await tungguSampai("!!(document.getElementById('btn-data-detail')) && document.getElementById('modal-login')?.classList.contains('hidden')", "app siap");
   await js("document.getElementById('tab-rekap').click(); true"); await tidur(600);
 }
 
@@ -184,6 +184,56 @@ try {
   await dlg("[...d.querySelectorAll('button')].find(b=>b.textContent.trim()==='Batal').click(); return true");
   await siapkanHalaman(); await bukaDialog();
   cek("satu kecamatan, dua kelurahan: Kecamatan otomatis, Kelurahan tetap 'Semua kelurahan' (pengguna memilih)", (await nilaiSel(0)) === "MEDAN SELAYANG" && (await nilaiSel(1)) === "" && (await opsi(1)).length === 3, (await nilaiSel(1)));
+
+  // ---- saringan PENGINPUT (khusus Admin Utama; plans/plan-cover-saring-penginput.md) ----
+  await dlg("[...d.querySelectorAll('button')].find(b=>b.textContent.trim()==='Batal').click(); return true");
+  BARIS_AKTIF = buatBaris(KELOMPOK).map((r, i) => ({ ...r, penginput: i % 10 === 0 ? "MUI" : (i % 3 === 0 ? "KEMENAG" : "KECAMATAN") }));
+  const jml = (p, kec) => BARIS_AKTIF.filter((r) => r.penginput === p && (!kec || r.kecamatan === kec)).length;
+  await siapkanHalaman(); await bukaDialog();
+  cek("PENGINPUT: Admin Utama + data berpenginput -> empat dropdown: Kecamatan, Kelurahan, Layanan, Penginput", JSON.stringify(await labelSelect()) === JSON.stringify(["Kecamatan", "Kelurahan", "Layanan", "Penginput"]), JSON.stringify(await labelSelect()));
+  const opPeng = await opsi(3);
+  cek("PENGINPUT: pilihan = 'Semua penginput' + kategori yang ADA pada data (Admin Utama tidak ada -> tidak muncul)", opPeng.map((o) => o.t).join("|") === "Semua penginput|Input MUI|Input Kecamatan|Input Kemenag" && opPeng.map((o) => o.v).join("|") === "|MUI|KECAMATAN|KEMENAG", JSON.stringify(opPeng));
+  cek("PENGINPUT: awal 'Semua penginput' -> ringkasan = total 407 (perilaku lama)", (await nilaiSel(3)) === "" && /^407 penerima/.test(await ringkasan()), await ringkasan());
+  await foto("penginput_desktop");
+  await pilih(3, "MUI");
+  cek(`PENGINPUT: Input MUI -> ringkasan = ${jml("MUI")}`, new RegExp("^" + jml("MUI") + " penerima").test(await ringkasan()), await ringkasan());
+  await pilih(0, "MEDAN SELAYANG");
+  cek(`PENGINPUT: digabung Kecamatan -> ringkasan = ${jml("MUI", "MEDAN SELAYANG")}`, new RegExp("^" + jml("MUI", "MEDAN SELAYANG") + " penerima").test(await ringkasan()), await ringkasan());
+  await pilih(0, "");
+  await pilih(3, "MUI");
+  baru = await unduhDanTunggu();
+  cek(`PENGINPUT: unduh Input MUI -> 1 berkas ${jml("MUI")} halaman, nama memuat INPUT-MUI`, baru.length === 1 && halamanPdf(path.join(unduhan, baru[0])) === jml("MUI") && /^Cover-Berkas_SEMUA-KECAMATAN_SEMUA-KELURAHAN_SEMUA-LAYANAN_INPUT-MUI_\d{4}-\d{2}-\d{2}\.pdf$/.test(baru[0]), JSON.stringify(baru));
+  await bukaDialog();
+  await pilih(0, "MEDAN LABUHAN");                  // kumpulan kecil (57) supaya cepat; yang diuji: tanpa pilihan Penginput -> tanpa penanda di nama berkas
+  const ringSemua = await ringkasan();
+  baru = await unduhDanTunggu();
+  cek("PENGINPUT: 'Semua penginput' -> nama berkas TANPA penanda (sama seperti sebelumnya), 57 halaman", baru.length === 1 && halamanPdf(path.join(unduhan, baru[0])) === 57 && /^Cover-Berkas_MEDAN-LABUHAN_SEMUA-KELURAHAN_SEMUA-LAYANAN_\d{4}-\d{2}-\d{2}\.pdf$/.test(baru[0]), JSON.stringify(baru) + " | " + ringSemua + " | folder: " + JSON.stringify(fs.readdirSync(unduhan).slice(-6)));
+
+  // bukan Admin Utama (mis. sesi berubah) walau data membawa penginput -> tanpa dropdown
+  await js("dataPengguna.role = 'KECAMATAN'; true");
+  await bukaDialog();
+  cek("PENGINPUT: peran bukan UTAMA -> tanpa dropdown Penginput walau baris membawa field penginput", JSON.stringify(await labelSelect()) === JSON.stringify(["Kecamatan", "Kelurahan", "Layanan"]), JSON.stringify(await labelSelect()));
+  await dlg("[...d.querySelectorAll('button')].find(b=>b.textContent.trim()==='Batal').click(); return true");
+
+  // data arsip (semua penginput kosong) -> tanpa dropdown
+  BARIS_AKTIF = buatBaris(KELOMPOK).map((r) => ({ ...r, penginput: "" }));
+  await siapkanHalaman(); await bukaDialog();
+  cek("PENGINPUT: data tanpa catatan penginput (arsip) -> tanpa dropdown", JSON.stringify(await labelSelect()) === JSON.stringify(["Kecamatan", "Kelurahan", "Layanan"]), JSON.stringify(await labelSelect()));
+  await dlg("[...d.querySelectorAll('button')].find(b=>b.textContent.trim()==='Batal').click(); return true");
+
+  // layar HP dengan empat dropdown: judul dan tombol Unduh tetap terjangkau
+  BARIS_AKTIF = buatBaris(KELOMPOK).map((r, i) => ({ ...r, penginput: i % 10 === 0 ? "MUI" : "KECAMATAN" }));
+  await siapkanHalaman();
+  for (const [lebar, tinggi] of [[390, 800], [360, 560], [640, 360]]) {
+    await kirim("Emulation.setDeviceMetricsOverride", { width: lebar, height: tinggi, deviceScaleFactor: 2, mobile: true });
+    await tidur(400);
+    await bukaDialog();
+    await foto("penginput_hp_" + lebar + "x" + tinggi);
+    const jg = await dlg(`const t=d.querySelector('h3'); const u=[...d.querySelectorAll('button')].find(b=>b.textContent.trim()==='Unduh'); t.scrollIntoView({block:'start'}); const rt=t.getBoundingClientRect(); u.scrollIntoView({block:'end'}); const ru=u.getBoundingClientRect(); const k=d.firstChild.getBoundingClientRect(); return JSON.stringify({judulAtas:Math.round(rt.top),tombolAtas:Math.round(ru.top),tombolBawah:Math.round(ru.bottom),tinggi:innerHeight,kiri:Math.round(k.left),kanan:Math.round(k.right),lebar:innerWidth,scrollW:document.documentElement.scrollWidth,sel:d.querySelectorAll('select').length})`).then(JSON.parse);
+    cek(`PENGINPUT HP ${lebar}x${tinggi}: 4 dropdown, tanpa gulir mendatar, judul dan Unduh terjangkau`, jg.sel === 4 && jg.kiri >= 0 && jg.kanan <= jg.lebar && jg.scrollW <= jg.lebar + 1 && jg.judulAtas >= 0 && jg.tombolAtas >= 0 && jg.tombolBawah <= jg.tinggi, JSON.stringify(jg));
+    await dlg("[...d.querySelectorAll('button')].find(b=>b.textContent.trim()==='Batal').click(); return true");
+  }
+  await kirim("Emulation.clearDeviceMetricsOverride");
 } catch (err) { console.log("GALAT HARNESS: " + err.message); gagal++; }
 finally { try { ws && ws.close(); } catch { /* abaikan */ } chrome.kill(); await tidur(500); for (const d of [profil, unduhan]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* abaikan */ } } }
 console.log(gagal === 0 ? "\nSEMUA LULUS" : `\n${gagal} GAGAL`);

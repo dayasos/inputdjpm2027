@@ -25,6 +25,7 @@
     "uji:cek-status-seo": "node --test scripts/uji/cek-status-seo.test.mjs",
     "uji:cek-status-tanggal": "node --test scripts/uji/cek-status-tanggal.test.mjs",
     "uji:cover": "node --test scripts/uji/cover-kelurahan.test.mjs",
+    "uji:data-detail-penginput": "node --test scripts/uji/server-data-detail-penginput.test.mjs",
     "uji:sinkron-detail": "node --test scripts/uji/server-edit-sinkron-data-detail.test.mjs",
     "uji:db-koneksi": "node --test scripts/uji/db-koneksi.test.mjs",
     "uji:rumah-ibadah-id": "node --test scripts/uji/server-rumah-ibadah-id.test.mjs",
