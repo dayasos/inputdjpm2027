@@ -138,6 +138,8 @@
         h += '<button type="button" class="pba-btn" data-aksi="matikan"' + (st.sibuk ? ' disabled' : '') + '>Matikan pembagian</button>';
       }
       h += '<button type="button" class="pba-btn" data-aksi="muat"' + (st.sibuk ? ' disabled' : '') + '>Segarkan</button></div>';
+      // Tombol Nyalakan sengaja nonaktif sampai pratinjau berhasil dihitung; tanpa keterangan ini tombol tampak rusak.
+      if (!nyala && !bolehNyalakan(s, st.pratinjau) && !st.sibuk) h += '<div class="pba-cat" role="note">Tombol "Nyalakan pembagian" aktif setelah Anda menekan "Lihat pratinjau pembagian" dan hasilnya tampil.</div>';
       if (st.konfirmasi === 'nyalakan') h += '<div class="pba-pesan peringatan" role="alert">Menyalakan akan langsung membagikan ' + fmt(st.pratinjau ? st.pratinjau.dibagi : 0) + ' data dan mulai membatasi verifikator pada data tugasnya. <button type="button" class="pba-btn utama" data-aksi="nyalakan-ya">Ya, nyalakan</button> <button type="button" class="pba-btn" data-aksi="batal-konfirmasi">Batal</button></div>';
       if (st.konfirmasi === 'matikan') h += '<div class="pba-pesan peringatan" role="alert">Mematikan mengembalikan cara lama: verifikator memilih data sendiri. Tugas yang sudah dibagikan tetap tersimpan. <button type="button" class="pba-btn bahaya" data-aksi="matikan-ya">Ya, matikan</button> <button type="button" class="pba-btn" data-aksi="batal-konfirmasi">Batal</button></div>';
       if (st.info) h += '<div class="pba-pesan ' + (st.infoGagal ? 'gagal' : 'ok') + '" role="status">' + esc(st.info) + '</div>';

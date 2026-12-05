@@ -986,8 +986,9 @@ function terapkanHakAkses(role, kecamatan, inputDitutup) {
 
     if (_tabRekap) _tabRekap.click();
 
+    // Verifikator tidak terkena penutupan periode input (tidak menginput; bekerja juga sesudah input ditutup), jadi banner "hanya bisa melihat data" tidak ditampilkan.
     const banner = document.getElementById('banner-tutup');
-    if (banner) banner.classList.remove('hidden');
+    if (banner) banner.classList.toggle('hidden', String(role || '').trim().toUpperCase() === 'VERIFIKATOR');
 
     google.script.run
       .withSuccessHandler(function (res) {
