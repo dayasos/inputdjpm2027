@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hitung Mundur Batas Perbaikan Berkas Tidak Lengkap - DJPM 2027</title>
+  <meta name="description" content="Batas perbaikan data Berkas Tidak Lengkap DJPM 2027: Jumat, 11 Desember 2026 pukul 23.59 WIB. Setelah batas berakhir, data yang belum diperbaiki otomatis menjadi Tidak Memenuhi Syarat.">
+  <meta name="robots" content="noindex">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DJPM 2027 - Pemerintah Kota Medan">
+  <meta property="og:title" content="Hitung Mundur: Batas Perbaikan Berkas Tidak Lengkap - Jumat, 11 Des 2026 pukul 23.59 WIB">
+  <meta property="og:description" content="Segera perbaiki data Berkas Tidak Lengkap. Setelah batas berakhir, data yang belum diperbaiki otomatis menjadi Tidak Memenuhi Syarat.">
+  <meta property="og:image" content="https://djpmkotamedan.web.id/icons/icon-512.png">
+  <meta property="og:url" content="https://djpmkotamedan.web.id/hitung-mundur">
+  <meta property="og:locale" content="id_ID">
+  <meta name="twitter:card" content="summary">
+  <meta name="theme-color" content="#17365d">
+  <style>
+    *{box-sizing:border-box}
+    html,body{margin:0;min-height:100%}
+    body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#0f2742;color:#fff;display:flex;justify-content:center;padding:20px 14px}
+    main{width:100%;min-width:0;max-width:560px;text-align:center}
+    .logo{width:64px;height:64px;object-fit:contain;margin:4px auto 6px;display:block}
+    .instansi{font-size:.8rem;letter-spacing:.06em;text-transform:uppercase;opacity:.8}
+    h1{overflow-wrap:anywhere;font-size:1.35rem;line-height:1.3;margin:10px 0 4px}
+    .batas{font-size:.95rem;opacity:.9;margin:0 0 18px}
+    .kotak{background:#17365d;border:1px solid #2c507f;border-radius:18px;padding:18px 10px;transition:background .3s,border-color .3s}
+    .kotak.waspada{background:#7a4a0b;border-color:#c98a2b}
+    .kotak.kritis{background:#7f1d1d;border-color:#dc4c4c}
+    .kotak.selesai{background:#3b4252;border-color:#6b7385}
+    .waktu{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+    .sel{background:rgba(255,255,255,.1);border-radius:12px;padding:12px 2px}
+    .angka{font-size:2.2rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+    .satuan{font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;opacity:.8;margin-top:6px}
+    .status{margin-top:14px;font-weight:700;font-size:1rem}
+    .info{margin:18px 0 0;background:#fff;color:#1e293b;border-radius:14px;padding:14px 16px;text-align:left;font-size:.9rem;line-height:1.55}
+    .info b{color:#17365d}
+    .info ul{margin:8px 0 0;padding-left:18px}
+    .tombol{display:inline-block;margin-top:16px;background:#f2b705;color:#1b1b1b;font-weight:800;text-decoration:none;padding:12px 26px;border-radius:12px}
+    .kaki{margin-top:18px;font-size:.72rem;opacity:.65}
+    @media (min-width:420px){.angka{font-size:2.8rem}}
+  </style>
+</head>
+<body>
+<main>
+  <img class="logo" src="/logo-medan.png" alt="Logo Pemerintah Kota Medan" width="64" height="64">
+  <div class="instansi">Dinas Sosial Kota Medan &middot; DJPM 2027</div>
+  <h1 id="judul">Batas Perbaikan Berkas Tidak Lengkap</h1>
+  <p class="batas" id="batas">Jumat, 11 Desember 2026 pukul 23.59 WIB</p>
+
+  <section class="kotak" id="kotak" aria-live="off">
+    <div class="waktu" role="timer" aria-label="Sisa waktu">
+      <div class="sel"><div class="angka" id="h">--</div><div class="satuan">Hari</div></div>
+      <div class="sel"><div class="angka" id="j">--</div><div class="satuan">Jam</div></div>
+      <div class="sel"><div class="angka" id="m">--</div><div class="satuan">Menit</div></div>
+      <div class="sel"><div class="angka" id="d">--</div><div class="satuan">Detik</div></div>
+    </div>
+    <div class="status" id="status">Menghitung&hellip;</div>
+  </section>
+
+  <section class="info" id="info">
+    <b>Yang perlu dilakukan petugas:</b>
+    <ul>
+      <li>Buka aplikasi, cari data berstatus <b>Berkas Tidak Lengkap</b>, lalu lengkapi berkasnya.</li>
+      <li>Data yang <b>belum diperbaiki</b> sampai batas ini berakhir akan otomatis menjadi <b>Tidak Memenuhi Syarat</b>.</li>
+      <li>Setelah batas berakhir, perubahan hanya dapat dilakukan Admin Utama berdasarkan surat resmi.</li>
+    </ul>
+  </section>
+  <a class="tombol" id="buka" href="https://djpmkotamedan.web.id/">Buka Aplikasi DJPM 2027</a>
+  <div class="kaki">djpmkotamedan.web.id</div>
+</main>
+<script>
+(function () {
+  'use strict';
+  // Parameter opsional (agar halaman bisa dipakai ulang): ?sampai=2026-12-11T23:59:59+07:00&judul=...&batas=...&info=0
+  var q = new URLSearchParams(location.search);
+  var sampaiTeks = q.get('sampai') || '2026-12-11T23:59:59+07:00';
+  var target = new Date(sampaiTeks).getTime();
+  if (!isFinite(target)) target = new Date('2026-12-11T23:59:59+07:00').getTime();
+  if (q.get('judul')) document.getElementById('judul').textContent = q.get('judul').slice(0, 120);
+  if (q.get('batas')) document.getElementById('batas').textContent = q.get('batas').slice(0, 120);
+  if (q.get('info') === '0') document.getElementById('info').style.display = 'none';
+
+  var el = { h: document.getElementById('h'), j: document.getElementById('j'), m: document.getElementById('m'), d: document.getElementById('d'), kotak: document.getElementById('kotak'), status: document.getElementById('status') };
+  var selisihJam = 0;   // jam server - jam perangkat (ms), supaya jam HP yang keliru tidak menggeser hitungan
+  function dua(n) { return n < 10 ? '0' + n : String(n); }
+
+  function gambar() {
+    var sisa = target - (Date.now() + selisihJam);
+    var kelas = 'kotak', teks;
+    if (sisa <= 0) {
+      el.h.textContent = el.j.textContent = el.m.textContent = el.d.textContent = '00';
+      kelas += ' selesai'; teks = 'Batas waktu telah berakhir.';
+    } else {
+      var detik = Math.floor(sisa / 1000);
+      el.h.textContent = String(Math.floor(detik / 86400));
+      el.j.textContent = dua(Math.floor(detik % 86400 / 3600));
+      el.m.textContent = dua(Math.floor(detik % 3600 / 60));
+      el.d.textContent = dua(detik % 60);
+      if (sisa < 3 * 3600e3) { kelas += ' kritis'; teks = 'Segera! Kurang dari 3 jam lagi.'; }
+      else if (sisa < 24 * 3600e3) { kelas += ' waspada'; teks = 'Hari terakhir. Segera perbaiki data Anda.'; }
+      else teks = 'Waktu perbaikan masih berjalan.';
+    }
+    if (el.kotak.className !== kelas) el.kotak.className = kelas;
+    if (el.status.textContent !== teks) el.status.textContent = teks;
+  }
+
+  gambar();
+  setInterval(gambar, 250);
+
+  // Sinkron jam dengan server (header Date). Gagal -> pakai jam perangkat.
+  try {
+    var t0 = Date.now();
+    fetch(location.pathname, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+      var s = r.headers.get('Date'); if (!s) return;
+      var tengah = (t0 + Date.now()) / 2, srv = new Date(s).getTime();
+      if (isFinite(srv)) { selisihJam = srv - tengah; gambar(); }
+    }).catch(function () { /* abaikan */ });
+  } catch (e) { /* abaikan */ }
+})();
+</script>
+</body>
+</html>
