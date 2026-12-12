@@ -479,7 +479,10 @@ export async function cekBatasWaktuVerifikasi() {
     const rowsBerubah = await sql`
       update penerima set
         status_verifikasi    = 'Tidak Memenuhi Syarat',
-        keterangan_verifikasi = 'Otomatis diubah sistem: batas waktu perbaikan berkas telah lewat tanpa perbaikan.',
+        -- Alasan Berkas Tidak Lengkap dari verifikator ikut dibawa (di UPDATE, keterangan_verifikasi di sisi kanan = nilai LAMA).
+        keterangan_verifikasi = 'Otomatis diubah sistem: batas waktu perbaikan berkas telah lewat tanpa perbaikan.'
+          || case when btrim(coalesce(keterangan_verifikasi, '')) <> ''
+                  then ' Keterangan sebelumnya (Berkas Tidak Lengkap): ' || btrim(keterangan_verifikasi) else '' end,
         tanggal_verifikasi   = now() at time zone 'Asia/Jakarta',
         diverifikasi_oleh    = 'SISTEM (OTOMATIS)',
         batas_waktu_perbaikan = null,

@@ -495,4 +495,6 @@ test("CRON batas waktu: penolakan otomatis memakai TANGGAL WIB (bukan UTC), jadi
   // Data yang sudah melapor / mengganti berkas tetap tidak ditolak otomatis (aturan lama utuh).
   assert.match(up[0].teks, /tanggal_berkas_diubah is null/);
   assert.match(up[0].teks, /tanggal_lapor_perbaikan is null/);
+  // Keterangan: alasan Berkas Tidak Lengkap dari verifikator ikut dibawa ke keterangan otomatis (tidak ditimpa), hanya bila ada.
+  assert.match(up[0].teks, /keterangan_verifikasi = 'Otomatis diubah sistem: batas waktu perbaikan berkas telah lewat tanpa perbaikan\.'\s*\|\|\s*case when btrim\(coalesce\(keterangan_verifikasi, ''\)\) <> ''\s*then ' Keterangan sebelumnya \(Berkas Tidak Lengkap\): ' \|\| btrim\(keterangan_verifikasi\) else '' end/);
 });
