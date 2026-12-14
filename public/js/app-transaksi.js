@@ -2507,7 +2507,7 @@ function halamanBerikutnya() {
 (function () {
   // Batas waktu perbaikan "Berkas Tidak Lengkap" SERAGAM (sama dengan BATAS_PERBAIKAN_SERAGAM di
   // supabase/functions/api/_shared/config.ts; server yang menetapkan, nilai ini hanya untuk tampilan).
-  const BATAS_PERBAIKAN_SERAGAM = "2026-12-11";
+  const BATAS_PERBAIKAN_SERAGAM = "2026-12-17";
   const KOLOM_TEKS = {
     1: { label: "Nama Lengkap", type: "text", maks: 100 }, 2: { label: "NIK", type: "text" },
     3: { label: "Jenis Kelamin", type: "select", opsi: ["LAKI-LAKI", "PEREMPUAN"] },

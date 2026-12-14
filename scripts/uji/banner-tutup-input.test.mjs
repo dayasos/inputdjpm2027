@@ -11,12 +11,12 @@ const baca = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf
 const ms = (iso) => Date.parse(iso);
 const sesi = (role) => ({ token: "T", role });
 
-test("Waktu tutup = 4 Desember 2026 pukul 23.59 WIB; teks menyebutnya + batas perbaikan BTL 11 Desember", () => {
+test("Waktu tutup = 4 Desember 2026 pukul 23.59 WIB; teks menyebutnya + batas perbaikan BTL 17 Desember", () => {
   assert.equal(ms(B.WAKTU_TUTUP_ISO), ms("2026-12-04T16:59:00Z"));
   assert.match(B.TEKS_BANNER, /DITUTUP pada Jum'at, 4 Desember 2026 pukul 23\.59 WIB\./);
-  assert.match(B.TEKS_BANNER, /Berkas Tidak Lengkap masih dapat diperbaiki sampai Jum'at, 11 Desember 2026 pukul 23\.59 WIB\./);
+  assert.match(B.TEKS_BANNER, /Berkas Tidak Lengkap masih dapat diperbaiki sampai Kamis, 17 Desember 2026 pukul 23\.59 WIB\./);
   // Batas BTL di teks = batas seragam server.
-  assert.match(baca("supabase/functions/api/_shared/config.ts"), /BATAS_PERBAIKAN_SERAGAM = "2026-12-11"/);
+  assert.match(baca("supabase/functions/api/_shared/config.ts"), /BATAS_PERBAIKAN_SERAGAM = "2026-12-17"/);
 });
 
 test("Peran: Kecamatan, layanan Kemenag, MUI tampil; Admin Utama, Verifikator, tanpa sesi tidak", () => {
