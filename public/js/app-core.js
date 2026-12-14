@@ -2174,5 +2174,5 @@ window.djpmRincianStatus = function (baris, kolom) {
   (baris || []).forEach(function (r) { var s = String((r && r[kolom]) || "").trim().toUpperCase(); if (s in n) n[s]++; });
   // Warna sama dengan lencana status di tabel. Hasilnya HTML; isinya hanya teks tetap dan angka hitungan.
   var bagian = function (warna, label, jumlah) { return '<span class="' + warna + '">' + label + ": " + jumlah + "</span>"; };
-  return "<br>" + bagian("text-emerald-700", "MS", n["MEMENUHI SYARAT"]) + " · " + bagian("text-amber-700", "BTL", n["BERKAS TIDAK LENGKAP"]) + " · " + bagian("text-rose-700", "TMS", n["TIDAK MEMENUHI SYARAT"]);
+  return "<br>" + '<span style="color:#15803d">MS: ' + n["MEMENUHI SYARAT"] + "</span>" + " · " + bagian("text-amber-700", "BTL", n["BERKAS TIDAK LENGKAP"]) + " · " + bagian("text-rose-700", "TMS", n["TIDAK MEMENUHI SYARAT"]);
 };
