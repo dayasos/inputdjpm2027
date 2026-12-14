@@ -53,11 +53,11 @@ for (const peran of PERAN) {
     assert.equal(h.sukses, true, JSON.stringify(h));
     const p = tulis("penerima"), d = tulis("data_detail");
     assert.equal(p.length, 1);
-    assert.ok(p[0].nilai.includes("JL. MARELAN RAYA NO 5"), "disimpan HURUF BESAR");
+    assert.ok(p[0].nilai.includes("JL. MARELAN RAYA NO. 5"), "disimpan HURUF BESAR");
     assert.equal(d.length, 1, "data_detail ikut disinkronkan");
     assert.ok(kolomDari(d[0].teks).includes("alamat_tugas"));
     assert.equal(riwayat().length, 1, "riwayat edit tercatat");
-    assert.ok(riwayat()[0].nilai.includes("Alamat Tugas") && riwayat()[0].nilai.includes(URL_PETA) && riwayat()[0].nilai.includes("JL. MARELAN RAYA NO 5"));
+    assert.ok(riwayat()[0].nilai.includes("Alamat Tugas") && riwayat()[0].nilai.includes(URL_PETA) && riwayat()[0].nilai.includes("JL. MARELAN RAYA NO. 5"));
   });
 
   test(`[${peran}] EDIT: perbaikan alamat pada data "Berkas Tidak Lengkap" -> ${peran === "UTAMA" ? "UTAMA tidak menandai" : "non-UTAMA menandai tanggal_berkas_diubah"} dan berkasDiubah=${peran === "UTAMA" ? 1 : 1}`, async () => {
@@ -171,7 +171,7 @@ test("RUMAH GMM: akun GMM boleh mengubah Alamat Tugas yang tersimpan SAH; tersim
     assert.equal(h.sukses, true, status + " " + JSON.stringify(h));
     const p = tulis("penerima"), d = tulis("data_detail");
     assert.equal(p.length, 1);
-    assert.ok(p[0].nilai.includes("JL. MARELAN RAYA NO 6 LINGKUNGAN 3"), "disimpan HURUF BESAR");
+    assert.ok(p[0].nilai.includes("JL. MARELAN RAYA NO. 6 LINGK. III"), "disimpan HURUF BESAR");
     assert.equal(d.length, 1, "data_detail ikut disinkronkan");
     assert.ok(!kolomDari(p[0].teks).includes("status_verifikasi"), "status TIDAK diubah (naik maupun turun) -- " + status);
     assert.ok(!kolomDari(p[0].teks).includes("tanggal_berkas_diubah"), "perubahan alamat rumah biasa TIDAK memicu wajib-lapor perbaikan");

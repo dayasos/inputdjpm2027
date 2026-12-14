@@ -1,4 +1,5 @@
 import { sql } from "../_shared/db.ts";
+import { rapikanAlamat } from "../_shared/rapikanAlamat.ts";
 import { wajibSesi } from "../_shared/sesi.ts";
 import type { DataSesi } from "../_shared/sesi.ts";
 import { LAYANAN_BATASI_TEMPAT_TUGAS, rapikanTeks, TAHUN_AKTIF } from "../_shared/config.ts";
@@ -676,7 +677,7 @@ export async function tambahRumahIbadah(
   const kecamatan = String(payload?.kecamatan || "").trim().toUpperCase();
   const kelurahan = String(payload?.kelurahan || "").trim().toUpperCase();
   const nama = String(payload?.nama || "").trim().toUpperCase();
-  const alamat = String(payload?.alamat || "").trim().toUpperCase();
+  const alamat = rapikanAlamat(payload?.alamat);
 
   if (!JENIS_RUMAH_IBADAH_VALID.includes(jenis)) {
     return { sukses: false, pesan: `Jenis tempat ibadah tidak valid. Pilihan: ${JENIS_RUMAH_IBADAH_VALID.join(", ")}` };
@@ -732,7 +733,7 @@ export async function ubahRumahIbadah(
   const kecamatan = String(payload?.kecamatan || "").trim().toUpperCase();
   const kelurahan = String(payload?.kelurahan || "").trim().toUpperCase();
   const nama = String(payload?.nama || "").trim().toUpperCase();
-  const alamat = String(payload?.alamat || "").trim().toUpperCase();
+  const alamat = rapikanAlamat(payload?.alamat);
 
   if (!JENIS_RUMAH_IBADAH_VALID.includes(jenis)) {
     return { sukses: false, pesan: `Jenis tempat ibadah tidak valid. Pilihan: ${JENIS_RUMAH_IBADAH_VALID.join(", ")}` };
@@ -742,7 +743,7 @@ export async function ubahRumahIbadah(
   if (!nama || nama.length < 3) return { sukses: false, pesan: "Nama tempat ibadah wajib diisi minimal 3 karakter." };
 
   const namaBaru = rapikanTeks(nama);
-  const alamatBaru = rapikanTeks(alamat);
+  const alamatBaru = rapikanAlamat(alamat);
   const dikonfirmasi = payload?.jumlahDikonfirmasi == null ? null : Number(payload.jumlahDikonfirmasi);
 
   try {
@@ -759,7 +760,7 @@ export async function ubahRumahIbadah(
       }
       const lama = lamaRows[0];
       const namaBerubah = rapikanTeks(lama.nama) !== namaBaru;
-      const alamatBerubah = rapikanTeks(lama.alamat) !== alamatBaru;
+      const alamatBerubah = rapikanAlamat(lama.alamat) !== alamatBaru;
       const wilayahBerubah = rapikanTeks(lama.kecamatan) !== rapikanTeks(kecamatan) ||
         rapikanTeks(lama.kelurahan) !== rapikanTeks(kelurahan);
 

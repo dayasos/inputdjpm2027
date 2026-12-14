@@ -1,4 +1,5 @@
 import { sql } from "./db.ts";
+import { rapikanAlamat } from "./rapikanAlamat.ts";
 import { rapikanTeks } from "./config.ts";
 import { kelurahanTerkunciDari } from "./akses.ts";
 import { putuskanKelurahanTugas } from "./validasiPenerima.ts";
@@ -81,7 +82,7 @@ export function pilihRumahIbadahId(lokasi: LokasiRumahIbadah[], kecamatan: unkno
 // transaksinya: pool hanya punya 2 koneksi, jadi kueri tambahan di luar transaksi bisa saling menunggu.
 export async function cariRumahIbadah(tempatTugas: string, alamatTugas: string, q: any = sql): Promise<LokasiRumahIbadah[]> {
   const nama = rapikanTeks(tempatTugas);
-  const alamat = rapikanTeks(alamatTugas);
+  const alamat = rapikanAlamat(alamatTugas);
   if (!nama) return [];
   const rows = await q`
     select id, kecamatan, kelurahan, alamat
@@ -90,7 +91,7 @@ export async function cariRumahIbadah(tempatTugas: string, alamatTugas: string, 
   `;
   const hasil: LokasiRumahIbadah[] = [];
   for (const r of rows) {
-    if (rapikanTeks(r.alamat) !== alamat) continue;
+    if (rapikanAlamat(r.alamat) !== alamat) continue;
     hasil.push({
       id: r.id == null ? null : Number(r.id),
       kecamatan: rapikanTeks(r.kecamatan),

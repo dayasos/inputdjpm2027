@@ -1,4 +1,5 @@
 import { LAYANAN_GERBANG, tolakKoordinatSalah } from "./gerbangKoordinat.ts";
+import { alamatEdit, rapikanAlamat } from "../_shared/rapikanAlamat.ts";
 import { adalahVerifikator, bolehVerifikasiSatuData, PESAN_VERIFIKATOR_DITOLAK } from "../_shared/gerbangPeran.ts";
 import { sql } from "../_shared/db.ts";
 import { wajibSesi } from "../_shared/sesi.ts";
@@ -676,10 +677,10 @@ export async function simpanDataKeSheet(token: string, formObject: Record<string
     const tglLahirRaw = (formObject.inputTglLahir as string) || "";
     const tanggalLahirISO = tglLahirRaw ? tglDDMMYYYYkeISO(tglLahirRaw) : null;
     const umurHitung = tglLahirRaw ? hitungUmur(tglLahirRaw) : -1;
-    const alamat = ((formObject.inputAlamat as string) || "").trim().toUpperCase();
+    const alamat = rapikanAlamat(formObject.inputAlamat);
     const layanan = ((formObject.selectLayanan as string) || "").trim().toUpperCase();
     const tempatTugas = ((formObject.inputTempatTugas as string) || "").trim().toUpperCase();
-    const alamatTugas = ((formObject.inputAlamatTugas as string) || "").trim().toUpperCase();
+    const alamatTugas = rapikanAlamat(formObject.inputAlamatTugas);
     // let: ditimpa hasil tentukanWilayahTugas() di bawah (wilayah tugas yang sah).
     let kecamatan = ((formObject.controlKecamatan as string) || "").trim().toUpperCase();
     let kelurahan = ((formObject.controlKelurahan as string) || "").trim().toUpperCase();
@@ -1065,7 +1066,7 @@ export async function editDataPenerimaInti(
     const bukaRumahGmm = alamatRumahGmmTerbuka(rowLama.layanan, rowLama.tempat_tugas, sesi.role);
     if (teks[9] !== undefined) {
       if (String(teks[9] ?? "").length > 1000) return { sukses: false, pesan: PESAN_ALAMAT_PANJANG };   // pengaman biaya pemeriksaan
-      const alamatBaruKirim = String(teks[9] ?? "").trim().toUpperCase();
+      const alamatBaruKirim = alamatEdit(teks[9], rowLama.alamat_tugas);
       const alamatLamaTersimpan = String(rowLama.alamat_tugas ?? "").trim();
       const tempatDipindah = !!opsi.bolehPindahTempat && teks[8] !== undefined &&
         String(teks[8] ?? "").trim().toUpperCase() !== String(rowLama.tempat_tugas ?? "").trim().toUpperCase();
@@ -1074,7 +1075,7 @@ export async function editDataPenerimaInti(
         if (!tempatDipindah) {
           const karenaTautan = alamatTugasBolehDiperbaiki(alamatLamaTersimpan);
           if (!karenaTautan && !bukaRumahGmm) return { sukses: false, pesan: PESAN_ALAMAT_TERKUNCI };
-          const cekPengganti = periksaAlamatPengganti(alamatBaruKirim);
+          const cekPengganti = periksaAlamatPengganti(String(teks[9] ?? "").trim().toUpperCase());
           if (!cekPengganti.ok) return { sukses: false, pesan: cekPengganti.pesan };
           // Hanya perbaikan tautan yang memicu wajib-lapor; perubahan alamat rumah GMM biasa tidak.
           alamatDiperbaiki = karenaTautan;
@@ -1086,7 +1087,7 @@ export async function editDataPenerimaInti(
     const nikBaruEdit = teks[2] !== undefined ? String(teks[2]).trim() : (rowLama.nik || "").toString().trim();
     const rekBaruEdit = teks[13] !== undefined ? String(teks[13]).trim() : (rowLama.nomor_rekening || "").toString().trim();
     const tempatTugasBaruEdit = rapikanTeks(teks[8] !== undefined ? teks[8] : rowLama.tempat_tugas);
-    const alamatTugasBaruEdit = rapikanTeks(teks[9] !== undefined ? teks[9] : rowLama.alamat_tugas);
+    const alamatTugasBaruEdit = rapikanTeks(teks[9] !== undefined ? alamatEdit(teks[9], rowLama.alamat_tugas) : rowLama.alamat_tugas);
     const nikBerubah = teks[2] !== undefined && nikBaruEdit !== (rowLama.nik || "").toString().trim();
     const rekBerubah = teks[13] !== undefined && rekBaruEdit !== (rowLama.nomor_rekening || "").toString().trim();
     const tempatBerubah =
@@ -1224,7 +1225,7 @@ export async function editDataPenerimaInti(
         }
       } else if (![2, 13, 15].includes(idx)) {
         // Uppercase kecuali kolom numerik/kontak (NIK=2, rekening=13, kontak=15)
-        nilaiBaru = nilaiBaru.toUpperCase();
+        nilaiBaru = namaKolom === "alamat" || namaKolom === "alamat_tugas" ? alamatEdit(nilaiBaru, rowLama[namaKolom]) : nilaiBaru.toUpperCase();
       }
 
       const nilaiLama = (rowLama[namaKolom] !== null && rowLama[namaKolom] !== undefined)

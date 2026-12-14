@@ -1,4 +1,5 @@
 import { sql } from "../_shared/db.ts";
+import { alamatEdit } from "../_shared/rapikanAlamat.ts";
 import { wajibSesi } from "../_shared/sesi.ts";
 import type { DataSesi } from "../_shared/sesi.ts";
 import { KECAMATAN_MEDAN_URUT, LAYANAN_BATASI_TEMPAT_TUGAS, rapikanTeks, TAHUN_AKTIF } from "../_shared/config.ts";
@@ -377,9 +378,12 @@ export async function adminUbahData(
         const def = KOLOM_EDIT[k];
         let nilai = str(masuk[k]);
         if (k === "tanggal_lahir") nilai = nilai ? (tglDDMMYYYYkeISO(nilai) || "") : "";
+        else if (k === "alamat" || k === "alamat_tugas") nilai = alamatEdit(nilai, lama[k]);
         else if (def.huruf) nilai = nilai.toUpperCase();
-        if (nilai.length > def.maks) return { sukses: false, pesan: `GAGAL: ${def.label} terlalu panjang (maks ${def.maks} karakter).` };
         if (nilai === lamaStr(k)) continue;
+        // Alamat: panjang dinilai dari ketikan asli (penyeragaman boleh menambah titik/spasi).
+        const panjang = k === "alamat" || k === "alamat_tugas" ? str(masuk[k]).length : nilai.length;
+        if (panjang > def.maks) return { sukses: false, pesan: `GAGAL: ${def.label} terlalu panjang (maks ${def.maks} karakter).` };
         baru[k] = nilai;
       }
       const berubah = Object.keys(baru);

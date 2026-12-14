@@ -94,7 +94,7 @@ test("Ubah nama+alamat dengan 3 penerima tertaut: penerima + data_detail diperba
   for (const u of [upP[0], upD[0]]) {
     // kunci = rumah_ibadah_id (ID), BUKAN nama lama
     assert.match(u.teks.replace(/\s+/g, " "), /where tahun = \? and rumah_ibadah_id = \?/);
-    assert.ok(u.nilai.includes("MASJID BARU") && u.nilai.includes("JL BARU") && u.nilai.includes(5));
+    assert.ok(u.nilai.includes("MASJID BARU") && u.nilai.includes("JL. BARU") && u.nilai.includes(5));
     assert.ok(!u.nilai.includes("MASJID LAMA"), "update tidak boleh memakai nama lama sebagai kunci");
   }
   // riwayat dicatat SEBELUM update penerima

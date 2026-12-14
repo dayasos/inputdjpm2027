@@ -1,4 +1,5 @@
 import { sql } from "../_shared/db.ts";
+import { rapikanAlamat } from "../_shared/rapikanAlamat.ts";
 import { wajibSesi } from "../_shared/sesi.ts";
 import { ikonRumahIbadah, LAYANAN_BATASI_TEMPAT_TUGAS, rapikanTeks, TAHUN_AKTIF } from "../_shared/config.ts";
 import { tentukanWilayahTugas } from "../_shared/wilayahTugas.ts";
@@ -162,7 +163,7 @@ export async function cekTempatTugasGandaRealtime(
     if (!LAYANAN_BATASI_TEMPAT_TUGAS.includes(layananTarget)) return { blokir: false, relevan: false };
 
     const tempatTarget = rapikanTeks(tempatTugas);
-    const alamatTarget = rapikanTeks(alamatTugas);
+    const alamatTarget = rapikanAlamat(alamatTugas);
     if (!tempatTarget || !alamatTarget) return { blokir: false, relevan: true };
 
     const rows = await sql`
@@ -273,7 +274,7 @@ export async function validasiDataBaru(
     const nikTarget = String(nikBaru || "").trim();
     const layananTarget = String(layananBaru || "").trim().toUpperCase();
     const tempatTugasTarget = rapikanTeks(tempatTugasBaru);
-    const alamatTugasTarget = rapikanTeks(alamatTugasBaru);
+    const alamatTugasTarget = rapikanAlamat(alamatTugasBaru);
     const noRekTarget = String(noRekBaru || "").trim();
     const cekTempatTugasRelevan = LAYANAN_BATASI_TEMPAT_TUGAS.includes(layananTarget);
 

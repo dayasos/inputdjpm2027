@@ -86,7 +86,7 @@ test("edit tempat tugas + alamat tugas + kelurahan: ikut ke data_detail (layanan
   // `rumah_ibadah_id` ikut bila kode penautan rumah ibadah aktif (plans/plan-penautan-rumah-ibadah-id.md); selain itu tidak boleh ada kolom lain.
   const k = kolomDari(d.teks).filter((x) => !["penerima_id", "tahun", "rumah_ibadah_id"].includes(x)).sort();
   assert.deepEqual(k, ["alamat_tugas", "kelurahan", "tempat_tugas"]);
-  assert.ok(d.nilai.includes("MUSHOLLA BARU") && d.nilai.includes("JL BARU") && d.nilai.includes("SEMPAKATA"));
+  assert.ok(d.nilai.includes("MUSHOLLA BARU") && d.nilai.includes("JL. BARU") && d.nilai.includes("SEMPAKATA"));
 });
 
 test("perubahan yang TIDAK ada di data_detail (berkas / koordinat) tidak menyentuh data_detail", async () => {
