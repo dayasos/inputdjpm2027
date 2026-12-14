@@ -2122,7 +2122,7 @@ function saringDanTampilkanTabel() {
   </tr>`;
   }
   tbody.innerHTML = barisTabelHtml;
-  if (infoTotal) infoTotal.innerText = "Total Data: " + totalDataLolos + " Baris";
+  if (infoTotal) infoTotal.innerText = "Total Data: " + totalDataLolos + " Baris" + (window.djpmRincianStatus ? window.djpmRincianStatus(dataLolosSaring, 18) : "");
   perbaruiElemenNavigasi(halamanSekarang, totalHalaman);
 }
 

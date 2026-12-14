@@ -2167,3 +2167,10 @@ selectLayanan.addEventListener('change', function () { jalankanCekKuota(false); 
     kontainer.querySelectorAll('input[type="text"]').forEach(pasangOtorSpasi);
   };
 })();
+
+// Rincian status pada lencana "Total Data" (mengikuti baris yang lolos filter). `kolom` = posisi status di baris.
+window.djpmRincianStatus = function (baris, kolom) {
+  var n = { "MEMENUHI SYARAT": 0, "BERKAS TIDAK LENGKAP": 0, "TIDAK MEMENUHI SYARAT": 0 };
+  (baris || []).forEach(function (r) { var s = String((r && r[kolom]) || "").trim().toUpperCase(); if (s in n) n[s]++; });
+  return "\nMS: " + n["MEMENUHI SYARAT"] + " · BTL: " + n["BERKAS TIDAK LENGKAP"] + " · TMS: " + n["TIDAK MEMENUHI SYARAT"];
+};
