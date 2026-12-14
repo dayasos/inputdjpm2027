@@ -2172,5 +2172,7 @@ selectLayanan.addEventListener('change', function () { jalankanCekKuota(false); 
 window.djpmRincianStatus = function (baris, kolom) {
   var n = { "MEMENUHI SYARAT": 0, "BERKAS TIDAK LENGKAP": 0, "TIDAK MEMENUHI SYARAT": 0 };
   (baris || []).forEach(function (r) { var s = String((r && r[kolom]) || "").trim().toUpperCase(); if (s in n) n[s]++; });
-  return "\nMS: " + n["MEMENUHI SYARAT"] + " · BTL: " + n["BERKAS TIDAK LENGKAP"] + " · TMS: " + n["TIDAK MEMENUHI SYARAT"];
+  // Warna sama dengan lencana status di tabel. Hasilnya HTML; isinya hanya teks tetap dan angka hitungan.
+  var bagian = function (warna, label, jumlah) { return '<span class="' + warna + '">' + label + ": " + jumlah + "</span>"; };
+  return "<br>" + bagian("text-emerald-700", "MS", n["MEMENUHI SYARAT"]) + " · " + bagian("text-amber-700", "BTL", n["BERKAS TIDAK LENGKAP"]) + " · " + bagian("text-rose-700", "TMS", n["TIDAK MEMENUHI SYARAT"]);
 };
