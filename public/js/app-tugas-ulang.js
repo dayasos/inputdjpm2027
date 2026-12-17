@@ -17,7 +17,7 @@
 
   // ------------------------------------------------------------------ bagian murni (diuji di Node)
   var MS = 'Memenuhi Syarat', BTL = 'Berkas Tidak Lengkap', TMS = 'Tidak Memenuhi Syarat';
-  var BATAS_PERBAIKAN = '17-12-2026';   // sama dengan BATAS_PERBAIKAN_SERAGAM di server (config.ts); hanya untuk teks dampak
+  var BATAS_PERBAIKAN = '20-12-2026';   // sama dengan BATAS_PERBAIKAN_SERAGAM di server (config.ts); hanya untuk teks dampak
 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmt(n) { return (Number(n) || 0).toLocaleString('id-ID'); }

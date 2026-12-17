@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hitung Mundur Batas Perbaikan Berkas Tidak Lengkap - DJPM 2027</title>
-  <meta name="description" content="Batas perbaikan data Berkas Tidak Lengkap DJPM 2027: Kamis, 17 Desember 2026 pukul 23.59 WIB. Setelah batas berakhir, data yang belum diperbaiki otomatis menjadi Tidak Memenuhi Syarat.">
+  <meta name="description" content="Batas perbaikan data Berkas Tidak Lengkap DJPM 2027: Minggu, 20 Desember 2026 pukul 23.59 WIB. Setelah batas berakhir, data yang belum diperbaiki otomatis menjadi Tidak Memenuhi Syarat.">
   <meta name="robots" content="noindex">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="DJPM 2027 - Pemerintah Kota Medan">
-  <meta property="og:title" content="Hitung Mundur: Batas Perbaikan Berkas Tidak Lengkap - Kamis, 17 Des 2026 pukul 23.59 WIB">
+  <meta property="og:title" content="Hitung Mundur: Batas Perbaikan Berkas Tidak Lengkap - Minggu, 20 Des 2026 pukul 23.59 WIB">
   <meta property="og:description" content="Segera perbaiki data Berkas Tidak Lengkap. Setelah batas berakhir, data yang belum diperbaiki otomatis menjadi Tidak Memenuhi Syarat.">
   <meta property="og:image" content="https://djpmkotamedan.web.id/icons/icon-512.png">
   <meta property="og:url" content="https://djpmkotamedan.web.id/hitung-mundur">
@@ -46,7 +46,7 @@
   <img class="logo" src="/logo-medan.png" alt="Logo Pemerintah Kota Medan" width="64" height="64">
   <div class="instansi">Dinas Sosial Kota Medan &middot; DJPM 2027</div>
   <h1 id="judul">Batas Perbaikan Berkas Tidak Lengkap</h1>
-  <p class="batas" id="batas">Kamis, 17 Desember 2026 pukul 23.59 WIB</p>
+  <p class="batas" id="batas">Minggu, 20 Desember 2026 pukul 23.59 WIB</p>
 
   <section class="kotak" id="kotak" aria-live="off">
     <div class="waktu" role="timer" aria-label="Sisa waktu">
@@ -72,11 +72,11 @@
 <script>
 (function () {
   'use strict';
-  // Parameter opsional (agar halaman bisa dipakai ulang): ?sampai=2026-12-17T23:59:59+07:00&judul=...&batas=...&info=0
+  // Parameter opsional (agar halaman bisa dipakai ulang): ?sampai=2026-12-20T23:59:59+07:00&judul=...&batas=...&info=0
   var q = new URLSearchParams(location.search);
-  var sampaiTeks = q.get('sampai') || '2026-12-17T23:59:59+07:00';
+  var sampaiTeks = q.get('sampai') || '2026-12-20T23:59:59+07:00';
   var target = new Date(sampaiTeks).getTime();
-  if (!isFinite(target)) target = new Date('2026-12-17T23:59:59+07:00').getTime();
+  if (!isFinite(target)) target = new Date('2026-12-20T23:59:59+07:00').getTime();
   if (q.get('judul')) document.getElementById('judul').textContent = q.get('judul').slice(0, 120);
   if (q.get('batas')) document.getElementById('batas').textContent = q.get('batas').slice(0, 120);
   if (q.get('info') === '0') document.getElementById('info').style.display = 'none';

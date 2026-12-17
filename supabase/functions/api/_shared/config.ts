@@ -15,7 +15,7 @@ export const TAHUN_AKTIF = Number(Deno.env.get("TAHUN_AKTIF")) || 2027;
 // DAN konstanta BATAS_PERBAIKAN_SERAGAM di public/js/app-transaksi.js dan BATAS_PERBAIKAN di public/js/app-tugas-ulang.js (uji
 // server-verifikator / tugas-ulang-murni menjaga ketiganya sama), lalu samakan data lama:
 //   update penerima set batas_waktu_perbaikan = '<tanggal>' where tahun = <TAHUN_AKTIF> and status_verifikasi = 'Berkas Tidak Lengkap';
-export const BATAS_PERBAIKAN_SERAGAM = "2026-12-17";
+export const BATAS_PERBAIKAN_SERAGAM = "2026-12-20";
 
 // ID spreadsheet Penyimpanan (SS_ID_PENYIMPANAN di Kode.gs baris 5) — dipakai sync-worker untuk
 // menulis mirror "Data Input <tahun>" ke Google Sheets. Bukan rahasia (sama seperti env.js skrip

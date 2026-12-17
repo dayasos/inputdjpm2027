@@ -22,7 +22,7 @@
   var WAKTU_TUTUP_ISO = '2026-12-04T23:59:00+07:00';
   var TEKS_BANNER = 'INFORMASI: Periode input data penerima Dana Jasa Pelayanan tahun 2027 DITUTUP pada Jum\'at, 4 Desember 2026 pukul 23.59 WIB. ' +
     'Segera selesaikan input data sebelum batas waktu tersebut. Setelah ditutup, data Berkas Tidak Lengkap masih dapat diperbaiki sampai ' +
-    'Kamis, 17 Desember 2026 pukul 23.59 WIB.';
+    'Minggu, 20 Desember 2026 pukul 23.59 WIB.';
 
   var ID_BANNER = 'bti-banner';
   var ID_GAYA = 'bti-gaya';

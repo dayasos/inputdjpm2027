@@ -533,7 +533,7 @@
   // tetap memeriksa ulang setiap edit/unggah. Dijaga scripts/uji/perbaikan-btl-tutup.test.mjs.
   // ---------------------------------------------------------------------------------------------
   var STATUS_PERBAIKAN = 'Berkas Tidak Lengkap';
-  var BATAS_PERBAIKAN_SERAGAM = '2026-12-17';   // = BATAS_PERBAIKAN_SERAGAM di _shared/config.ts (dijaga uji)
+  var BATAS_PERBAIKAN_SERAGAM = '2026-12-20';   // = BATAS_PERBAIKAN_SERAGAM di _shared/config.ts (dijaga uji)
   var HARI_WA = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', "Jum'at", 'Sabtu'];
 
   /** "YYYY-MM-DD" dari "YYYY-MM-DD[...]" atau "DD-MM-YYYY"; tanggal tidak sah -> "". */
