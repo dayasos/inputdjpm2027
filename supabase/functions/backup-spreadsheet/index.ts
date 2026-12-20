@@ -405,7 +405,7 @@ Deno.serve(async (req: Request) => {
     const spreadsheetId = SS_ID_PENYIMPANAN;
 
     const sheetPenerima = `Data Input ${TAHUN_AKTIF}`;
-    const sheetDataDetail = "Data Detail";
+    const sheetDataDetail = "Data Memenuhi Syarat";
     const sheetKuota = "Kuota";
     const sheetLog = "Log_Backup";
 
@@ -504,7 +504,7 @@ Deno.serve(async (req: Request) => {
     const waktuWIB = formatTanggalWaktuWIB(new Date().toISOString());
 
     const keteranganLog = `Smart Backup: ${mergedPenerima.stats.updated} diperbarui, ${mergedPenerima.stats.appended} baru, ${mergedPenerima.stats.preserved} lama dipertahankan. Total: ${mergedPenerima.values.length - 1} data. ` +
-      `Data Detail: ${detailDitulis ? mergedDetail.values.length - 1 : "dilewati (kosong)"} baris Memenuhi Syarat, ${detailDibersihkan} baris sisa dibersihkan.`;
+      `Data Memenuhi Syarat: ${detailDitulis ? mergedDetail.values.length - 1 : "dilewati (kosong)"} baris Memenuhi Syarat, ${detailDibersihkan} baris sisa dibersihkan.`;
 
     const logRow = [
       waktuWIB,
