@@ -155,61 +155,15 @@ function smartMergePenerima(
 }
 
 // ============================================================================
-// Smart Non-Destructive Merge: Data Detail (21 Kolom)
+// Data Detail (21 Kolom): CERMIN, bukan penggabungan (permintaan user 2026-12-20).
+// Isinya selalu sama dengan Data Detail di aplikasi (hanya Memenuhi Syarat). Riwayat lengkap semua yang pernah diinput --
+// termasuk yang dihapus atau NIK-nya diganti -- tetap ada di tab "Data Input 2027" (penggabungan tanpa menghapus).
 // ============================================================================
-function smartMergeDetail(
-  existingSheetData: unknown[][],
+function cerminDetail(
   freshRows: unknown[][],
   headerDefault: string[],
 ): { values: unknown[][]; stats: { updated: number; appended: number; preserved: number } } {
-  const result: unknown[][] = [];
-  if (!existingSheetData || existingSheetData.length === 0) {
-    result.push(headerDefault, ...freshRows);
-    return {
-      values: result,
-      stats: { updated: 0, appended: freshRows.length, preserved: 0 },
-    };
-  }
-
-  for (const r of existingSheetData) {
-    result.push(Array.isArray(r) ? [...r] : [r]);
-  }
-
-  if (result.length === 0 || !Array.isArray(result[0]) || result[0].length === 0) {
-    result[0] = headerDefault;
-  }
-
-  // Peta NIK (indeks 3) atau ID (indeks 0)
-  const keyMap = new Map<string, number>();
-  for (let i = 1; i < result.length; i++) {
-    const row = result[i];
-    if (Array.isArray(row)) {
-      const nik = String(row[3] || "").replace(/^'/, "").trim();
-      const id = String(row[0] || "").trim();
-      const k = nik || id;
-      if (k) keyMap.set(k, i);
-    }
-  }
-
-  let updated = 0;
-  let appended = 0;
-
-  for (const newRow of freshRows) {
-    const nik = String((newRow as unknown[])[3] || "").replace(/^'/, "").trim();
-    const id = String((newRow as unknown[])[0] || "").trim();
-    const k = nik || id;
-
-    if (k && keyMap.has(k)) {
-      result[keyMap.get(k)!] = newRow;
-      updated++;
-    } else {
-      result.push(newRow);
-      appended++;
-    }
-  }
-
-  const preserved = Math.max(0, (result.length - 1) - updated - appended);
-  return { values: result, stats: { updated, appended, preserved } };
+  return { values: [headerDefault, ...freshRows], stats: { updated: freshRows.length, appended: 0, preserved: 0 } };
 }
 
 // ============================================================================
@@ -387,10 +341,12 @@ Deno.serve(async (req: Request) => {
     `;
 
     // 2. Ambil data snapshot data_detail (Memenuhi Syarat) dari PostgreSQL
+    // Tab "Data Detail" di sheet adalah CERMIN murni: hanya yang sekarang berstatus Memenuhi Syarat (permintaan user 2026-12-20).
     const rowsDetail = await sql`
-      select * from data_detail
-      where tahun = ${TAHUN_AKTIF}
-      order by id asc
+      select d.* from data_detail d
+      join penerima p on p.id = d.penerima_id and p.tahun = d.tahun
+      where d.tahun = ${TAHUN_AKTIF} and p.status_verifikasi = 'Memenuhi Syarat'
+      order by d.id asc
     `;
 
     // 2b. Tanggal SK Wali Kota (Tools > Tanggal SK): kolom "Tgl Status" Data Detail untuk baris AKTIF
@@ -485,7 +441,11 @@ Deno.serve(async (req: Request) => {
 
     // 7. Lakukan Smart Non-Destructive Merge (Tanpa Tertimpa)
     const mergedPenerima = smartMergePenerima(existingPenerima, freshPenerimaRows, HEADER_PENERIMA_41_KOLOM);
-    const mergedDetail = smartMergeDetail(existingDetail, freshDetailRows, HEADER_DATA_DETAIL);
+    // Pengaman: hasil kosong dari database (galat/kueri gagal) TIDAK boleh mengosongkan tab Data Detail.
+    const detailDitulis = freshDetailRows.length > 0;
+    const mergedDetail = detailDitulis
+      ? cerminDetail(freshDetailRows, HEADER_DATA_DETAIL)
+      : { values: existingDetail.length ? existingDetail : [HEADER_DATA_DETAIL], stats: { updated: 0, appended: 0, preserved: 0 } };
     const mergedKuota = smartMergeKuota(existingKuota, freshKuotaRows, HEADER_KUOTA);
 
     // 8. Tulis kembali ke Google Sheets menggunakan 1x batchUpdate tunggal
@@ -524,10 +484,27 @@ Deno.serve(async (req: Request) => {
       throw new Error(`Google Sheets API Error (${resBatch.status}): ${errText}`);
     }
 
+    // Baris sisa di bawah cermin Data Detail (mis. data yang sudah dihapus/berubah status) dibersihkan setelah penulisan sukses.
+    // Gagal membersihkan tidak menggagalkan backup; akan dicoba lagi pada backup berikutnya.
+    let detailDibersihkan = 0;
+    if (detailDitulis && existingDetail.length > mergedDetail.values.length) {
+      const resBersih = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchClear`,
+        {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${accessToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ranges: [`${sheetDataDetail}!A${mergedDetail.values.length + 1}:U`] }),
+        },
+      ).catch((e) => { console.error("backup-spreadsheet: gagal membersihkan sisa Data Detail:", e); return null; });
+      if (resBersih && resBersih.ok) detailDibersihkan = existingDetail.length - mergedDetail.values.length;
+      else console.error("backup-spreadsheet: pembersihan sisa Data Detail gagal:", resBersih ? await resBersih.text() : "tanpa respons");
+    }
+
     const durasiMs = Date.now() - mulai;
     const waktuWIB = formatTanggalWaktuWIB(new Date().toISOString());
 
-    const keteranganLog = `Smart Backup: ${mergedPenerima.stats.updated} diperbarui, ${mergedPenerima.stats.appended} baru, ${mergedPenerima.stats.preserved} lama dipertahankan. Total: ${mergedPenerima.values.length - 1} data.`;
+    const keteranganLog = `Smart Backup: ${mergedPenerima.stats.updated} diperbarui, ${mergedPenerima.stats.appended} baru, ${mergedPenerima.stats.preserved} lama dipertahankan. Total: ${mergedPenerima.values.length - 1} data. ` +
+      `Data Detail: ${detailDitulis ? mergedDetail.values.length - 1 : "dilewati (kosong)"} baris Memenuhi Syarat, ${detailDibersihkan} baris sisa dibersihkan.`;
 
     const logRow = [
       waktuWIB,
