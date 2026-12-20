@@ -346,7 +346,7 @@ Deno.serve(async (req: Request) => {
       select d.* from data_detail d
       join penerima p on p.id = d.penerima_id and p.tahun = d.tahun
       where d.tahun = ${TAHUN_AKTIF} and p.status_verifikasi = 'Memenuhi Syarat'
-      order by d.id asc
+      order by d.layanan asc, d.kecamatan asc, d.kelurahan asc, d.nama asc, d.id asc
     `;
 
     // 2b. Tanggal SK Wali Kota (Tools > Tanggal SK): kolom "Tgl Status" Data Detail untuk baris AKTIF
