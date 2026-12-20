@@ -349,6 +349,14 @@ Deno.serve(async (req: Request) => {
       order by d.layanan asc, d.kecamatan asc, d.kelurahan asc, d.nama asc, d.id asc
     `;
 
+    // 2a. Penerima berstatus Tidak Memenuhi Syarat (permintaan user 2026-12-20). Sumbernya tabel penerima
+    // (bukan data_detail, karena data_detail hanya ada untuk Memenuhi Syarat). Tab ini juga CERMIN murni.
+    const rowsTms = await sql`
+      select * from penerima
+      where tahun = ${TAHUN_AKTIF} and status_verifikasi = 'Tidak Memenuhi Syarat'
+      order by layanan asc, kecamatan asc, kelurahan asc, nama asc, id asc
+    `;
+
     // 2b. Tanggal SK Wali Kota (Tools > Tanggal SK): kolom "Tgl Status" Data Detail untuk baris AKTIF
     // diselaraskan dengan layar Data Detail (fungsi yang sama: tentukanTglStatusDataDetail).
     const refSk = await sql`select tanggal_sk from referensi_sk_walikota where id = 1`;
@@ -363,6 +371,7 @@ Deno.serve(async (req: Request) => {
 
     // 4. Format baris baru ke struktur array
     const freshPenerimaRows = rowsPenerima.map(barisKeArraySheet);
+    const freshTmsRows = rowsTms.map(barisKeArraySheet);
 
     const freshDetailRows = rowsDetail.map((r: Record<string, unknown>) => [
       r.id ?? "",
@@ -406,6 +415,7 @@ Deno.serve(async (req: Request) => {
 
     const sheetPenerima = `Data Input ${TAHUN_AKTIF}`;
     const sheetDataDetail = "Data Memenuhi Syarat";
+    const sheetTms = "Data Tidak Memenuhi Syarat";
     const sheetKuota = "Kuota";
     const sheetLog = "Log_Backup";
 
@@ -415,16 +425,18 @@ Deno.serve(async (req: Request) => {
     await pastikanSheetTersedia(spreadsheetId, accessToken, [
       sheetPenerima,
       sheetDataDetail,
+      sheetTms,
       "Arsip Data Detail",
       sheetKuota,
       sheetLog,
-    ], { [sheetPenerima]: HEADER_PENERIMA_41_KOLOM.length });
+    ], { [sheetPenerima]: HEADER_PENERIMA_41_KOLOM.length, [sheetTms]: HEADER_PENERIMA_41_KOLOM.length });
 
     // 6. Baca data eksisting dari Google Sheets (1x batchGet tunggal)
     const rangesToRead = [
       `${sheetPenerima}!A:AO`,
       `${sheetDataDetail}!A:U`,
       `${sheetKuota}!A:C`,
+      `${sheetTms}!A:AO`,
     ];
     const resGet = await fetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchGet?` +
@@ -438,6 +450,9 @@ Deno.serve(async (req: Request) => {
     const existingPenerima: unknown[][] = readData.valueRanges?.[0]?.values || [];
     const existingDetail: unknown[][] = readData.valueRanges?.[1]?.values || [];
     const existingKuota: unknown[][] = readData.valueRanges?.[2]?.values || [];
+    const existingTms: unknown[][] = readData.valueRanges?.[3]?.values || [];
+    // Kalau pembacaan sheet gagal total, jangan menulis/membersihkan tab TMS (tidak bisa tahu ada sisa atau tidak).
+    const bacaTmsOk = resGet.ok;
 
     // 7. Lakukan Smart Non-Destructive Merge (Tanpa Tertimpa)
     const mergedPenerima = smartMergePenerima(existingPenerima, freshPenerimaRows, HEADER_PENERIMA_41_KOLOM);
@@ -447,6 +462,7 @@ Deno.serve(async (req: Request) => {
       ? cerminDetail(freshDetailRows, HEADER_DATA_DETAIL)
       : { values: existingDetail.length ? existingDetail : [HEADER_DATA_DETAIL], stats: { updated: 0, appended: 0, preserved: 0 } };
     const mergedKuota = smartMergeKuota(existingKuota, freshKuotaRows, HEADER_KUOTA);
+    const mergedTms = { values: [HEADER_PENERIMA_41_KOLOM, ...freshTmsRows] };
 
     // 8. Tulis kembali ke Google Sheets menggunakan 1x batchUpdate tunggal
     const batchPayload = {
@@ -463,6 +479,10 @@ Deno.serve(async (req: Request) => {
         {
           range: `${sheetKuota}!A1:C${mergedKuota.values.length}`,
           values: mergedKuota.values,
+        },
+        {
+          range: `${sheetTms}!A1:AO${mergedTms.values.length}`,
+          values: mergedTms.values,
         },
       ],
     };
@@ -500,11 +520,27 @@ Deno.serve(async (req: Request) => {
       else console.error("backup-spreadsheet: pembersihan sisa Data Detail gagal:", resBersih ? await resBersih.text() : "tanpa respons");
     }
 
+    // Sama untuk tab Tidak Memenuhi Syarat: baris sisa (penerima yang statusnya sudah berubah) dibersihkan.
+    let tmsDibersihkan = 0;
+    if (bacaTmsOk && existingTms.length > mergedTms.values.length) {
+      const resBersihTms = await fetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchClear`,
+        {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${accessToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ranges: [`${sheetTms}!A${mergedTms.values.length + 1}:AO`] }),
+        },
+      ).catch((e) => { console.error("backup-spreadsheet: gagal membersihkan sisa tab TMS:", e); return null; });
+      if (resBersihTms && resBersihTms.ok) tmsDibersihkan = existingTms.length - mergedTms.values.length;
+      else console.error("backup-spreadsheet: pembersihan sisa tab TMS gagal:", resBersihTms ? await resBersihTms.text() : "tanpa respons");
+    }
+
     const durasiMs = Date.now() - mulai;
     const waktuWIB = formatTanggalWaktuWIB(new Date().toISOString());
 
     const keteranganLog = `Smart Backup: ${mergedPenerima.stats.updated} diperbarui, ${mergedPenerima.stats.appended} baru, ${mergedPenerima.stats.preserved} lama dipertahankan. Total: ${mergedPenerima.values.length - 1} data. ` +
-      `Data Memenuhi Syarat: ${detailDitulis ? mergedDetail.values.length - 1 : "dilewati (kosong)"} baris Memenuhi Syarat, ${detailDibersihkan} baris sisa dibersihkan.`;
+      `Data Memenuhi Syarat: ${detailDitulis ? mergedDetail.values.length - 1 : "dilewati (kosong)"} baris Memenuhi Syarat, ${detailDibersihkan} baris sisa dibersihkan. ` +
+      `Tidak Memenuhi Syarat: ${mergedTms.values.length - 1} baris, ${tmsDibersihkan} baris sisa dibersihkan.`;
 
     const logRow = [
       waktuWIB,
