@@ -336,8 +336,55 @@
       .then(function () { sedangJalan = false; });
   }
 
+  var sedangHapus = false;
+  /**
+   * Dipanggil tombol Hapus di daftar batch (window.toolsHapusBatch di app-transaksi.js). Minta konfirmasi dulu; server memeriksa
+   * ulang hak Admin Utama. `sesudah` (opsional) dipanggil setelah berhasil, mis. memuat ulang daftar batch.
+   */
+  function hapus(token, batchId, label, sesudah) {
+    if (sedangHapus || sedangJalan) {
+      global.tampilkanToast(sedangHapus ? 'Penghapusan sedang diproses, tunggu sebentar.' : 'File Excel sedang disiapkan, tunggu sampai selesai.', 'info');
+      return Promise.resolve(false);
+    }
+    return Promise.resolve(global.konfirmasiAksi({
+      judul: 'Hapus Data Pembayaran',
+      pesan: 'Data pembayaran ' + (label || 'ini') + ' akan dihapus permanen dari aplikasi, termasuk seluruh daftar penerimanya.\n\n'
+        + 'Data penerima tidak berubah, dan file Excel yang sudah diunduh tidak terpengaruh. Bila perlu, data pembayaran bisa dibuat lagi '
+        + 'lewat Buat Batch (dihitung dari data saat itu).\n\nLanjutkan menghapus?',
+      tipe: 'danger',
+      teksBatal: 'Batal',
+      teksKonfirmasi: 'Ya, Hapus',
+    })).then(function (setuju) {
+      if (!setuju) return false;
+      if (sedangHapus) return false;   // dua dialog sempat terbuka (klik sangat cepat): hanya satu permintaan yang dikirim
+      sedangHapus = true;
+      return new Promise(function (selesai) {
+        global.google.script.run
+          .withSuccessHandler(function (res) {
+            sedangHapus = false;
+            if (!res || !res.sukses) {
+              global.tampilkanToast('Gagal: ' + (res ? res.pesan : 'tidak diketahui'), 'gagal', { durasi: 6000 });
+              selesai(false);
+              return;
+            }
+            global.tampilkanToast(res.pesan || 'Data pembayaran berhasil dihapus.', 'sukses');
+            var pratinjau = global.document.getElementById('tools-preview-rekap');
+            if (pratinjau) pratinjau.innerHTML = '';
+            if (typeof sesudah === 'function') sesudah();
+            selesai(true);
+          })
+          .withFailureHandler(function (err) {
+            sedangHapus = false;
+            global.tampilkanToast(typeof global.pesanErrorRamah === 'function' ? global.pesanErrorRamah(err) : String(err && err.message || err), 'gagal', { durasi: 6000 });
+            selesai(false);
+          })
+          .hapusBatchPembayaran(token, batchId);
+      });
+    });
+  }
+
   global.DJPMPembayaranExcel = {
     susunWorkbook: susunWorkbook, kumpulkanHalaman: kumpulkanHalaman, namaFileBatch: namaFileBatch,
-    formatTanggalSkIndo: formatTanggalSkIndo, unduh: unduh,
+    formatTanggalSkIndo: formatTanggalSkIndo, unduh: unduh, hapus: hapus,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

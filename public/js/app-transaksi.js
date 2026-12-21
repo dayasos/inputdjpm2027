@@ -2228,6 +2228,7 @@ function toolsRenderTabelBatch(daftar) {
     <td class="px-3 py-2 text-xs text-slate-500">${esc(tglDibuat)}</td>
     <td class="px-3 py-2 text-center">
       <button onclick="toolsDownloadBatch(${b.id})" class="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 active:scale-95 text-emerald-700 border border-emerald-200 rounded-md font-semibold text-xs transition">Download</button>
+      <button onclick="toolsHapusBatch(${b.id}, this.dataset.label)" data-label="${esc(b.bulan + ' ' + b.tahun + ' (' + b.jenis + ')')}" class="ml-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 active:scale-95 text-red-700 border border-red-200 rounded-md font-semibold text-xs transition">Hapus</button>
     </td>
   </tr>`;
   });
@@ -2281,19 +2282,20 @@ function toolsTampilkanPreviewRekap(rekap) {
   wrap.innerHTML = html;
 }
 
-// File Excel disusun di browser oleh app-pembayaran-excel.js (dimuat saat dibutuhkan): menyusunnya di server melewati batas CPU (HTTP 546, 21 Des 2026).
-window.toolsDownloadBatch = function (batchId) {
+// Unduh Excel & Hapus batch ada di app-pembayaran-excel.js (dimuat saat dibutuhkan): menyusun Excel di server melewati batas CPU (HTTP 546, 21 Des 2026).
+function toolsModulPembayaran(jalankan) {
   if (!pastikanLogin()) return;
-  const jalankan = function () { window.DJPMPembayaranExcel.unduh(dataPengguna.token, batchId); };
-  if (window.DJPMPembayaranExcel) { jalankan(); return; }
-  if (document.getElementById('skrip-pembayaran-excel')) { tampilkanToast('Modul Excel sedang dimuat, tunggu sebentar.', 'info'); return; }
+  if (window.DJPMPembayaranExcel) { jalankan(window.DJPMPembayaranExcel); return; }
+  if (document.getElementById('skrip-pembayaran-excel')) { tampilkanToast('Modul pembayaran sedang dimuat, tunggu sebentar.', 'info'); return; }
   const s = document.createElement('script');
   s.id = 'skrip-pembayaran-excel';
-  s.onerror = function () { s.remove(); tampilkanToast('Modul Excel gagal dimuat. Periksa koneksi, lalu coba lagi.', 'gagal', { durasi: 6000 }); };
-  s.onload = function () { if (window.DJPMPembayaranExcel) jalankan(); else s.onerror(); };
-  s.src = '/js/app-pembayaran-excel.js?v=20271221';
+  s.onerror = function () { s.remove(); tampilkanToast('Modul pembayaran gagal dimuat. Periksa koneksi, lalu coba lagi.', 'gagal', { durasi: 6000 }); };
+  s.onload = function () { if (window.DJPMPembayaranExcel) jalankan(window.DJPMPembayaranExcel); else s.onerror(); };
+  s.src = '/js/app-pembayaran-excel.js?v=20271222';
   document.head.appendChild(s);
-};
+}
+window.toolsDownloadBatch = function (batchId) { toolsModulPembayaran(function (M) { M.unduh(dataPengguna.token, batchId); }); };
+window.toolsHapusBatch = function (batchId, label) { toolsModulPembayaran(function (M) { M.hapus(dataPengguna.token, batchId, label, toolsMuatDaftarBatch); }); };
 
 function toolsMuatPejabat() {
   const wrap = document.getElementById('tools-form-pejabat');

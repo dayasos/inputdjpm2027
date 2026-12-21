@@ -196,12 +196,74 @@ test("formatTanggalSkIndo (browser) = format server", () => {
   assert.equal(B.formatTanggalSkIndo("bukan tanggal"), "(BELUM DITETAPKAN)");
 });
 
-test("kabel: tombol Excel memakai penyusun browser, berkas & pustaka termuat", () => {
+test("hapus (browser): minta konfirmasi; batal = tidak memanggil server; sukses = toast + daftar dimuat ulang; gagal = toast gagal", async () => {
+  const catat = { toast: [], panggil: [], konfirmasi: [] };
+  let jawabKonfirmasi = false, jawabServer = null, gagalServer = null;
+  globalThis.tampilkanToast = (pesan, tipe) => { catat.toast.push([tipe, pesan]); };
+  globalThis.pesanErrorRamah = (e) => "RAMAH: " + e.message;
+  globalThis.konfirmasiAksi = (opsi) => { catat.konfirmasi.push(opsi); return Promise.resolve(jawabKonfirmasi); };
+  const pratinjau = { innerHTML: "rekap lama" };
+  globalThis.document = { getElementById: (id) => (id === "tools-preview-rekap" ? pratinjau : null) };
+  globalThis.google = { script: { run: {
+    withSuccessHandler(s) { this._s = s; return this; },
+    withFailureHandler(f) { this._f = f; return this; },
+    hapusBatchPembayaran(...a) { catat.panggil.push(a); setTimeout(() => (gagalServer ? this._f(gagalServer) : this._s(jawabServer))); },
+  } } };
+  try {
+    let dimuatUlang = 0;
+    const muatUlang = () => { dimuatUlang++; };
+
+    assert.equal(await B.hapus("TOK", 9, "MARET 2027 (DJPM)", muatUlang), false);
+    assert.equal(catat.panggil.length, 0, "batal -> server tidak dipanggil");
+    assert.equal(catat.konfirmasi[0].tipe, "danger");
+    assert.match(catat.konfirmasi[0].pesan, /MARET 2027 \(DJPM\)/);
+
+    jawabKonfirmasi = true;
+    jawabServer = { sukses: true, pesan: "Data pembayaran MARET 2027 (DJPM) berhasil dihapus." };
+    const jalan = B.hapus("TOK", 9, "MARET 2027 (DJPM)", muatUlang);
+    const kembar = B.hapus("TOK", 9, "MARET 2027 (DJPM)", muatUlang);   // dua dialog sempat terbuka, keduanya disetujui
+    await new Promise((r) => setImmediate(r));   // keduanya sudah lewat konfirmasi, permintaan pertama belum dijawab
+    assert.equal(await B.hapus("TOK", 9, "X", muatUlang), false, "klik lagi saat proses diabaikan");
+    assert.equal(await kembar, false);
+    assert.equal(await jalan, true);
+    assert.deepEqual(catat.panggil, [["TOK", 9]]);
+    assert.equal(dimuatUlang, 1);
+    assert.equal(pratinjau.innerHTML, "", "pratinjau rekap dikosongkan");
+    assert.deepEqual(catat.toast.at(-1), ["sukses", jawabServer.pesan]);
+
+    jawabServer = { sukses: false, pesan: "Batch pembayaran tidak ditemukan (mungkin sudah dihapus)." };
+    assert.equal(await B.hapus("TOK", 9, "", muatUlang), false);
+    assert.deepEqual(catat.toast.at(-1), ["gagal", "Gagal: " + jawabServer.pesan]);
+    gagalServer = new Error("putus");
+    assert.equal(await B.hapus("TOK", 9, "", muatUlang), false);
+    assert.deepEqual(catat.toast.at(-1), ["gagal", "RAMAH: putus"]);
+    assert.equal(dimuatUlang, 1, "daftar hanya dimuat ulang saat berhasil");
+  } finally {
+    for (const k of ["tampilkanToast", "pesanErrorRamah", "konfirmasiAksi", "document", "google"]) delete globalThis[k];
+  }
+});
+
+test("hapusBatchPembayaran: hanya Admin Utama, id harus sah", async () => {
+  const dipanggil = [];
+  const { mod } = await muatServer((teks, nilai) => { dipanggil.push(teks); return /delete from pembayaran_batch/.test(teks) ? [{ id: "9", tahun: 2027, bulan: "MARET", jenis: "BPJS" }] : []; });
+  assert.equal((await mod.hapusBatchPembayaran("T-LAIN", 9)).sukses, false);
+  assert.equal((await mod.hapusBatchPembayaran("T-UTAMA", "x")).sukses, false);
+  assert.equal(dipanggil.length, 0, "ditolak sebelum menyentuh database");
+  const ok = await mod.hapusBatchPembayaran("T-UTAMA", 9);
+  assert.equal(ok.sukses, true, ok.pesan);
+  assert.match(dipanggil[0], /where id = \? and tahun = \?/, "dibatasi tahun aktif");
+});
+
+test("kabel: tombol Excel & Hapus memakai modul browser, berkas & pustaka termuat", () => {
   const tr = baca("public/js/app-transaksi.js");
-  const awal = tr.indexOf("window.toolsDownloadBatch = function");
-  const fungsi = tr.slice(awal, tr.indexOf("\n};", awal));
-  assert.match(fungsi, /DJPMPembayaranExcel\.unduh\(dataPengguna\.token, batchId\)/);
-  assert.doesNotMatch(fungsi, /unduhExcelBatch/, "tidak lagi menyusun Excel di server");
+  const awal = tr.indexOf("function toolsModulPembayaran(");
+  const fungsi = tr.slice(awal, tr.indexOf("\n}", awal)).replace(/\r/g, "");
+  assert.ok(awal > 0, "pemuat modul ada");
+  assert.match(tr, /window\.toolsDownloadBatch = function \(batchId\) \{ toolsModulPembayaran\(function \(M\) \{ M\.unduh\(dataPengguna\.token, batchId\); \}\); \};/);
+  assert.match(tr, /window\.toolsHapusBatch = function \(batchId, label\) \{ toolsModulPembayaran\(function \(M\) \{ M\.hapus\(dataPengguna\.token, batchId, label, toolsMuatDaftarBatch\); \}\); \};/);
+  assert.match(tr, /onclick="toolsHapusBatch\(\$\{b\.id\}, this\.dataset\.label\)" data-label="\$\{esc\(/, "tombol Hapus di kolom Aksi, label di-escape");
+  assert.match(baca("public/js/api-bridge.js"), /hapusBatchPembayaran: \['tools_batch'\]/, "daftar batch (cache) disegarkan setelah hapus");
+  assert.doesNotMatch(tr, /unduhExcelBatch/, "tidak lagi menyusun Excel di server");
   assert.match(fungsi, /getElementById\('skrip-pembayaran-excel'\)/, "klik ganda saat modul masih dimuat tidak memuat modul dua kali");
   assert.match(fungsi, /s\.id = 'skrip-pembayaran-excel'/);
   // dimuat malas saat tombol diklik (index.html tidak boleh bertambah isi); versinya ikut versi skrip inti
@@ -212,4 +274,5 @@ test("kabel: tombol Excel memakai penyusun browser, berkas & pustaka termuat", (
   assert.ok(fs.existsSync(path.join(akar, "public/js/vendor/exceljs.min.js")), "pustaka exceljs ada di vendor (CSP: hanya skrip dari situs sendiri)");
   assert.match(baca("public/js/vendor/exceljs.min.js").slice(0, 60), /ExcelJS/);
   assert.match(baca("supabase/functions/api/index.ts"), /\r?\n  ambilDataExcelBatch,\r?\n/, "aksi terdaftar di ALLOWED");
+  assert.match(baca("supabase/functions/api/index.ts"), /\r?\n  hapusBatchPembayaran,\r?\n  ambilDetailBatchPembayaran,/, "aksi hapus terdaftar di ALLOWED");
 });

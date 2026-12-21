@@ -135,13 +135,19 @@ async function hitungBarisAktif(tahun: number, jenis: string): Promise<BarisHitu
   return hasil;
 }
 
-function bangunRekap(baris: BarisHitung[]) {
+// Nilai uang yang ditampilkan per jenis pembayaran: DJPM = jumlah yang diterima penerima; BPJS = iuran BPJS Ketenagakerjaan yang
+// dibayarkan (JKM + JKK = Rp16.800 per orang yang diusulkan, hanya usia < 65), BUKAN nilai DJPM.
+function nilaiBayar(jenis: string, jumlahDiterima: number, jumlahPotongan: number): number {
+  return jenis === "BPJS" ? Number(jumlahPotongan) || 0 : Number(jumlahDiterima) || 0;
+}
+
+function bangunRekap(baris: BarisHitung[], jenis: string) {
   const rekap: Record<string, { layananKode: string; total: number; bwh65: number; ats65: number; uang: number }> = {};
   for (const b of baris) {
     if (!rekap[b.layananKode]) rekap[b.layananKode] = { layananKode: b.layananKode, total: 0, bwh65: 0, ats65: 0, uang: 0 };
     rekap[b.layananKode].total++;
     if (b.umur < 65) rekap[b.layananKode].bwh65++; else rekap[b.layananKode].ats65++;
-    rekap[b.layananKode].uang += b.jumlahDiterima;
+    rekap[b.layananKode].uang += nilaiBayar(jenis, b.jumlahDiterima, b.jumlahPotongan);
   }
   return Object.values(rekap);
 }
@@ -226,7 +232,7 @@ export async function buatBatchPembayaran(token: string, bulan: string, jenis: s
       }
     });
 
-    return { sukses: true, batchId, jumlahBaris: baris.length, rekap: bangunRekap(baris) };
+    return { sukses: true, batchId, jumlahBaris: baris.length, rekap: bangunRekap(baris, jenisUpper) };
   } catch (error) {
     return { sukses: false, pesan: String(error) };
   }
@@ -245,7 +251,7 @@ export async function ambilDaftarBatchPembayaran(token: string) {
       select
         b.id, b.tahun, b.bulan, b.jenis, b.dibuat_at, b.diperbarui_at,
         count(r.id)::int as jumlah_baris,
-        coalesce(sum(r.jumlah_diterima), 0)::bigint as total_nominal
+        coalesce(sum(case when b.jenis = 'BPJS' then r.jumlah_potongan else r.jumlah_diterima end), 0)::bigint as total_nominal
       from pembayaran_batch b
       left join pembayaran_baris r on r.batch_id = b.id
       where b.tahun = ${TAHUN_AKTIF}
@@ -311,7 +317,7 @@ export async function ambilDetailBatchPembayaran(token: string, batchId: number)
       if (!rekap[kode]) rekap[kode] = { layananKode: kode, total: 0, bwh65: 0, ats65: 0, uang: 0 };
       rekap[kode].total++;
       if (b.umur < 65) rekap[kode].bwh65++; else rekap[kode].ats65++;
-      rekap[kode].uang += b.jumlah_diterima;
+      rekap[kode].uang += nilaiBayar(batch.jenis, b.jumlah_diterima, b.jumlah_potongan);
     }
 
     return {
@@ -509,6 +515,37 @@ export async function ambilDataExcelBatch(token: string, batchId: number, halama
       nomorSk,
       tanggalSk,
     };
+  } catch (error) {
+    return { sukses: false, pesan: String(error) };
+  }
+}
+
+// Hapus satu batch pembayaran (tombol Hapus di daftar batch, khusus Admin Utama). Baris-barisnya ikut terhapus lewat
+// FK pembayaran_baris.batch_id ON DELETE CASCADE, dalam satu pernyataan (atomik). Hanya batch tahun aktif.
+// Tidak menyentuh data_detail: batch hanyalah snapshot, bisa dibuat lagi lewat Buat Batch.
+export async function hapusBatchPembayaran(token: string, batchId: number) {
+  let sesi;
+  try {
+    sesi = await wajibUtama(token);
+  } catch (e) {
+    return { sukses: false, pesan: e instanceof Error ? e.message : String(e) };
+  }
+  const id = Number(batchId);
+  if (!Number.isSafeInteger(id) || id <= 0) {
+    return { sukses: false, pesan: "Batch pembayaran tidak valid." };
+  }
+  try {
+    const rows = await sql`
+      delete from pembayaran_batch
+      where id = ${id} and tahun = ${TAHUN_AKTIF}
+      returning id, tahun, bulan, jenis
+    `;
+    if (rows.length === 0) {
+      return { sukses: false, pesan: "Batch pembayaran tidak ditemukan (mungkin sudah dihapus)." };
+    }
+    const b = rows[0];
+    console.info(`[pembayaran] batch ${b.id} (${b.bulan} ${b.tahun} ${b.jenis}) dihapus oleh ${sesi.username}`);
+    return { sukses: true, pesan: `Data pembayaran ${b.bulan} ${b.tahun} (${b.jenis}) berhasil dihapus.` };
   } catch (error) {
     return { sukses: false, pesan: String(error) };
   }

@@ -114,6 +114,17 @@ test("buatBatchPembayaran BPJS: hanya usia < 65", opsi, async () => {
   const isi = await tersimpan(db, "JANUARI", "BPJS");
   assert.deepEqual(isi, harapan("BPJS"));
   assert.ok(isi.every((r) => r.umur < 65));
+  // nilai BPJS = iuran Rp16.800 per orang yang diusulkan (JKM + JKK), BUKAN nilai DJPM
+  assert.equal(res.rekap.reduce((s, r) => s + r.uang, 0), res.rekap.reduce((s, r) => s + r.total, 0) * 16800, "rekap BPJS = 16.800 x orang");
+  for (const r of res.rekap) assert.equal(r.uang, r.total * 16800, r.layananKode);
+  const dj = await PB.buatBatchPembayaran("T-UTAMA", "JANUARI", "DJPM");
+  const daftar = await PB.ambilDaftarBatchPembayaran("T-UTAMA");
+  assert.equal(daftar.sukses, true, daftar.pesan);
+  const bpjs = daftar.daftar.find((d) => d.jenis === "BPJS"), djpm = daftar.daftar.find((d) => d.jenis === "DJPM");
+  assert.equal(bpjs.jumlahBaris, isi.length);
+  assert.equal(bpjs.totalNominal, isi.length * 16800, "Total Nominal BPJS = 16.800 x orang");
+  assert.equal(djpm.totalNominal, harapan("DJPM").reduce((s, r) => s + r.jumlah_diterima, 0), "Total Nominal DJPM tetap jumlah diterima");
+  assert.equal(dj.rekap.reduce((s, r) => s + r.uang, 0), harapan("DJPM").reduce((s, r) => s + r.jumlah_diterima, 0) + 316800 - 16800, "rekap DJPM tidak berubah");
 });
 
 test("Buat Ulang: baris lama diganti seluruhnya, batch yang sama dipakai", opsi, async () => {
@@ -133,6 +144,40 @@ test("bukan Admin Utama ditolak; tidak ada yang tersimpan", opsi, async () => {
   const res = await PB.buatBatchPembayaran("T-KEC", "JANUARI", "DJPM");
   assert.equal(res.sukses, false);
   assert.equal((await db.query("select count(*)::int n from pembayaran_baris")).rows[0].n, 0);
+});
+
+test("hapusBatchPembayaran: hanya batch itu (beserta barisnya) yang hilang; data penerima & batch lain utuh", opsi, async () => {
+  const db = await siap();
+  const n = async (q) => (await db.query(q)).rows[0].n;
+  const a = await PB.buatBatchPembayaran("T-UTAMA", "APRIL", "DJPM");
+  const b = await PB.buatBatchPembayaran("T-UTAMA", "APRIL", "BPJS");
+  const barisBpjs = await tersimpan(db, "APRIL", "BPJS");
+  const detailSebelum = await n("select count(*)::int n from data_detail");
+  await db.query("insert into pembayaran_batch (tahun, bulan, jenis) values (2026, 'APRIL', 'DJPM')");   // tahun lain: tak boleh tersentuh
+  const idLama = (await db.query("select id::int id from pembayaran_batch where tahun = 2026")).rows[0].id;
+
+  const tolak = await PB.hapusBatchPembayaran("T-KEC", Number(a.batchId));
+  assert.equal(tolak.sukses, false);
+  assert.match(tolak.pesan, /Admin Utama/);
+  for (const salah of [0, -1, "abc", null, 1.5]) assert.equal((await PB.hapusBatchPembayaran("T-UTAMA", salah)).sukses, false, String(salah));
+  assert.equal((await PB.hapusBatchPembayaran("T-UTAMA", idLama)).sukses, false, "batch tahun lain tidak bisa dihapus");
+  assert.equal(await n("select count(*)::int n from pembayaran_batch"), 3, "penolakan tidak menghapus apa pun");
+
+  const res = await PB.hapusBatchPembayaran("T-UTAMA", String(a.batchId));   // id bisa tiba sebagai teks
+  assert.equal(res.sukses, true, res.pesan);
+  assert.equal(res.pesan, "Data pembayaran APRIL 2027 (DJPM) berhasil dihapus.");
+  assert.equal(await n(`select count(*)::int n from pembayaran_batch where id = ${Number(a.batchId)}`), 0);
+  assert.equal(await n(`select count(*)::int n from pembayaran_baris where batch_id = ${Number(a.batchId)}`), 0, "baris ikut terhapus (cascade)");
+  assert.deepEqual(await tersimpan(db, "APRIL", "BPJS"), barisBpjs, "batch BPJS utuh");
+  assert.equal(await n(`select count(*)::int n from pembayaran_batch where id in (${Number(b.batchId)}, ${idLama})`), 2);
+  assert.equal(await n("select count(*)::int n from data_detail"), detailSebelum, "data penerima tidak tersentuh");
+
+  const lagi = await PB.hapusBatchPembayaran("T-UTAMA", Number(a.batchId));
+  assert.equal(lagi.sukses, false);
+  assert.match(lagi.pesan, /tidak ditemukan/);
+  const ulang = await PB.buatBatchPembayaran("T-UTAMA", "APRIL", "DJPM");
+  assert.equal(ulang.sukses, true, "setelah dihapus, batch bisa dibuat lagi");
+  assert.deepEqual(await tersimpan(db, "APRIL", "DJPM"), harapan("DJPM"));
 });
 
 const dirEx = process.env.DJPM_EXCELJS_DIR;

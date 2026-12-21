@@ -360,6 +360,7 @@ const MUTATION_INVALIDATIONS = {
   logoutPengguna: ['*'],
 
   buatBatchPembayaran: ['tools_batch'],
+  hapusBatchPembayaran: ['tools_batch'],
   simpanPejabatTtd: ['tools_pejabat'],
   // Tanggal SK juga menjadi sumber kolom "Tgl Status" di Data Detail (dihitung server saat membaca),
   // jadi cache & modal Data Detail yang terbuka ikut disegarkan begitu SK disimpan.
