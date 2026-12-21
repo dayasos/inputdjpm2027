@@ -1,0 +1,210 @@
+// Data retur bulanan: aturan pencocokan (murni) dan aksi server di atas Postgres SUNGGUHAN (PGlite) dengan migrasi ASLI.
+// Rencana: plans/plan-tools-pembayaran-retur.md (T3). Uji database dilewati bila PGlite tidak tersedia (set PGLITE_DIR).
+// Jalankan: node --test scripts/uji/server-retur-bulanan.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { muatPglite, muatServerPg } from "./_harness-pg.mjs";
+import { muatServer } from "./_harness-server.mjs";
+
+const baca = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
+const inti = await muatServer("supabase/functions/api/_shared/returCocok.ts");
+
+const calon = (id, nomorRekening, nama, lain = {}) => ({
+  id, nomorRekening, nama, namaRekening: nama, nik: "12710" + id, jenisKelamin: "PEREMPUAN", alamat: "JL " + id,
+  layanan: "BILAL JENAZAH", kecamatan: "MEDAN SELAYANG", kelurahan: "ASAM KUMBANG", noKontak: "0812", ...lain,
+});
+const m = (rekening, nama) => ({ rekening, nama });
+
+test("rekening sama + nama berbeda (kejadian di berkas bank): hanya pemilik yang benar diisi, yang lain TIDAK membawa data siapa pun", () => {
+  const [leginem, suminem] = inti.cocokkan([m("99900000000001", "WARGA SATU"), m("99900000000001", "WARGA DUA")], [calon(1, "99900000000001", "WARGA DUA")]);
+  assert.equal(suminem.hasilCocok, "COCOK");
+  assert.equal(suminem.nik, "127101");
+  assert.equal(leginem.hasilCocok, "NAMA BERBEDA");
+  assert.equal(leginem.namaPemilikRekening, "WARGA DUA");
+  for (const k of ["nik", "jenisKelamin", "alamat", "layanan", "kecamatan", "kelurahan", "noKontak"]) assert.equal(leginem[k], "", k);
+  assert.equal(leginem.dataDetailId, null);
+  assert.ok(leginem.gandaDiBerkas && suminem.gandaDiBerkas);
+  assert.deepEqual([leginem.status, suminem.status], ["BELUM DIUSULKAN UNTUK PERBAIKAN RETUR", "BELUM DIUSULKAN UNTUK PERBAIKAN RETUR"]);
+});
+
+test("nama dirapikan (huruf, titik, apostrof, spasi) tetapi tidak ditebak; rekening tak dikenal = TIDAK DITEMUKAN", () => {
+  const c = [calon(1, "111", "H. MA'RUF  AMIN"), calon(2, "222", "WARGA LIMA", { namaRekening: "ABDUL AZIS" })];
+  const h = inti.cocokkan([m("111", "h maruf amin"), m("222", "WARGA LIMA"), m("222", "ABDUL AZIS"), m("222", "ABDUL AZIZ"), m("333", "SIAPA"), m("111", "")], c);
+  assert.deepEqual(h.map((x) => x.hasilCocok), ["COCOK", "COCOK", "COCOK", "NAMA BERBEDA", "TIDAK DITEMUKAN", "NAMA BERBEDA"]);
+  assert.deepEqual(h.map((x) => x.no), [1, 2, 3, 4, 5, 6]);
+});
+
+test("karakter tak terlihat (hasil salin-tempel) dan tanda kutip kiri tidak membuat penerima 'tidak ditemukan'", () => {
+  const { daftar } = inti.periksaMasukan([m("\u200b9990000\u200c0000001\u200d", "NUR \u2018AINI\u200b")]);
+  const [r] = inti.cocokkan(daftar, [calon(1, "99900000000001", "NUR 'AINI")]);
+  assert.equal(r.hasilCocok, "COCOK");
+});
+
+test("dua penerima bernama sama pada satu rekening tidak bisa dipastikan -> tidak diisi", () => {
+  const [h] = inti.cocokkan([m("111", "ANI")], [calon(1, "111", "ANI"), calon(2, "111", "ANI")]);
+  assert.equal(h.hasilCocok, "NAMA BERBEDA");
+  assert.equal(h.nik, "");
+});
+
+test("masukan: nol di depan dipertahankan; rekening berupa angka, kosong, atau berkas kosong DITOLAK (tidak ada baris dibuang diam-diam)", () => {
+  assert.deepEqual(inti.periksaMasukan([m(" 001-23.45 '", "  A   B ")]).daftar, [m("0012345", "A B")]);
+  assert.match(inti.periksaMasukan([{ rekening: 99900000000001, nama: "A" }]).pesan, /berupa teks/);
+  assert.match(inti.periksaMasukan([m("1", "A"), m("", "BUDI")]).pesan, /ke-2 \(BUDI\).*kosong/);
+  assert.match(inti.periksaMasukan([]).pesan, /tidak berisi/);
+  assert.match(inti.periksaMasukan("x").pesan, /tidak berisi/);
+  assert.match(inti.periksaMasukan(Array.from({ length: 5001 }, () => m("1", "A"))).pesan, /maksimal 5000/);
+});
+
+test("kabel: lima aksi terdaftar di server dan ditolak untuk VERIFIKATOR oleh gerbang", async () => {
+  const gerbang = await muatServer("supabase/functions/api/_shared/gerbangPeran.ts");
+  const idx = baca("supabase/functions/api/index.ts");
+  const peta = idx.slice(idx.indexOf("const ALLOWED"), idx.indexOf("const CORS_HEADERS"));
+  for (const a of ["cadangkanReturBulanan", "pratinjauReturBulanan", "simpanReturBulanan", "daftarReturBulanan", "ambilReturBulanan", "hapusReturBulanan"]) {
+    assert.match(peta, new RegExp("\\b" + a + ","), a);
+    assert.equal(gerbang.ditolakUntukVerifikator("VERIFIKATOR", a), true, a);
+  }
+});
+
+// ---------------------------------------------------------------- Postgres sungguhan
+const PGlite = await muatPglite();
+const opsi = PGlite ? {} : { skip: "PGlite tidak tersedia" };
+const S = PGlite ? await muatServerPg("supabase/functions/api/domains/returBulanan.ts") : null;
+const AKUN = "00000000-0000-0000-0000-000000000001";
+
+async function siapkan() {
+  const pg = new PGlite();
+  await pg.exec(`
+    create role anon; create role authenticated;
+    create table public.akun (id uuid primary key, username text not null);
+    insert into akun values ('${AKUN}', 'admin');
+    create table data_detail (id bigint primary key, tahun int, nama text, nama_rekening text, nomor_rekening text, nik text,
+      jenis_kelamin text, alamat text, layanan text, kecamatan text, kelurahan text, no_kontak text);
+    insert into data_detail values
+      (1, 2027, 'WARGA DUA', 'WARGA DUA', '99900000000001', '1271A', 'PEREMPUAN', 'JL A', 'BILAL JENAZAH', 'MEDAN SELAYANG', 'K1', '081'),
+      (2, 2027, 'WARGA TIGA', null, E' 9990-0000.000002\\t\`’ ', '1271B', 'LAKI-LAKI', 'JL B', 'BILAL JENAZAH', 'MEDAN LABUHAN', 'K2', null),
+      (3, 2026, 'WARGA SATU', 'WARGA SATU', '999', '1271C', 'PEREMPUAN', 'JL C', 'BILAL JENAZAH', 'MEDAN DENAI', 'K3', '083');
+  `);
+  await pg.exec(baca("supabase/migrations/20261221230000_retur_bulanan.sql"));
+  globalThis.__ujiPg = pg;
+  globalThis.__ujiPanggilan = [];
+  globalThis.__ujiSesi = {
+    utama: { akunId: AKUN, username: "admin", role: "UTAMA" },
+    kec: { akunId: AKUN, username: "kec", role: "KECAMATAN" },
+    verif: { akunId: AKUN, username: "v", role: "VERIFIKATOR" },
+  };
+  return pg;
+}
+const jumlah = async (pg, t) => (await pg.query(`select count(*)::int n from ${t}`)).rows[0].n;
+const BERKAS = [m("99900000000001", "WARGA SATU"), m("99900000000001", "WARGA DUA"), m("99900000000002", "WARGA TIGA"), m("999", "WARGA SATU")];
+
+test("hanya Admin Utama: semua aksi ditolak untuk peran lain dan tanpa sesi, tanpa menulis", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanReturBulanan("utama", "FEBRUARI", "f.xlsx", BERKAS);
+  for (const tk of ["kec", "verif", "tidak-ada", ""]) {
+    for (const r of [
+      await S.pratinjauReturBulanan(tk, "FEBRUARI", BERKAS),
+      await S.simpanReturBulanan(tk, "MARET", "f.xlsx", BERKAS),
+      await S.daftarReturBulanan(tk),
+      await S.ambilReturBulanan(tk, "FEBRUARI"),
+      await S.hapusReturBulanan(tk, "FEBRUARI"),
+    ]) {
+      assert.equal(r.sukses, false, tk);
+      assert.equal(r.baris, undefined);
+      assert.equal(r.daftar, undefined);
+    }
+  }
+  assert.equal(await jumlah(pg, "retur_bulan"), 1);
+});
+
+test("pratinjau: cocok hanya ke data 2027, rekening tersimpan bertanda baca tetap ketemu, dan TIDAK menulis apa pun", opsi, async () => {
+  const pg = await siapkan();
+  const r = await S.pratinjauReturBulanan("utama", "februari", BERKAS);
+  assert.equal(r.sukses, true, r.pesan);
+  assert.deepEqual(r.baris.map((x) => x.hasilCocok), ["NAMA BERBEDA", "COCOK", "COCOK", "TIDAK DITEMUKAN"]);
+  assert.deepEqual(r.ringkasan, { jumlah: 4, cocok: 2, namaBerbeda: 1, tidakDitemukan: 1, gandaDiBerkas: 2 });
+  assert.equal(r.baris[2].nik, "1271B");
+  assert.equal(r.sudahAda, null);
+  assert.equal(await jumlah(pg, "retur_bulan"), 0);
+});
+
+test("simpan -> daftar -> ambil: urutan dan isi sama dengan pratinjau; perubahan Data Detail sesudahnya tidak mengubah data retur", opsi, async () => {
+  const pg = await siapkan();
+  const s = await S.simpanReturBulanan("utama", "FEBRUARI", "  retur feb.xlsx ", BERKAS);
+  assert.equal(s.sukses, true, s.pesan);
+  await pg.query("update data_detail set alamat = 'PINDAH' where id = 1");
+  const d = await S.daftarReturBulanan("utama");
+  assert.equal(d.daftar.length, 1);
+  assert.deepEqual([d.daftar[0].bulan, d.daftar[0].jumlah, d.daftar[0].cocok, d.daftar[0].namaBerbeda, d.daftar[0].tidakDitemukan, d.daftar[0].namaBerkas, d.daftar[0].dibuatOleh],
+    ["FEBRUARI", 4, 2, 1, 1, "retur feb.xlsx", "admin"]);
+  const a = await S.ambilReturBulanan("utama", "FEBRUARI");
+  assert.deepEqual(a.baris.map((x) => [x.no, x.namaRekeningBank, x.nomorRekening, x.nik, x.alamat]), [
+    [1, "WARGA SATU", "99900000000001", "", ""], [2, "WARGA DUA", "99900000000001", "1271A", "JL A"],
+    [3, "WARGA TIGA", "99900000000002", "1271B", "JL B"], [4, "WARGA SATU", "999", "", ""],
+  ]);
+  assert.equal(a.baris[0].status, "BELUM DIUSULKAN UNTUK PERBAIKAN RETUR");
+});
+
+test("bulan yang sama: tanpa timpa diminta konfirmasi dan data lama utuh; dengan timpa diganti seluruhnya; bulan lain tidak tersentuh", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanReturBulanan("utama", "FEBRUARI", "lama.xlsx", BERKAS);
+  await S.simpanReturBulanan("utama", "MARET", "maret.xlsx", BERKAS);
+  for (const t of [undefined, false, "true", 1]) {
+    const r = await S.simpanReturBulanan("utama", "FEBRUARI", "baru.xlsx", [BERKAS[1]], t);
+    assert.equal(r.sukses, false, String(t));
+    assert.equal(r.perluKonfirmasi, true);
+  }
+  assert.equal((await S.ambilReturBulanan("utama", "FEBRUARI")).baris.length, 4);
+  const r = await S.simpanReturBulanan("utama", "FEBRUARI", "baru.xlsx", [BERKAS[1]], true);
+  assert.equal(r.sukses, true, r.pesan);
+  assert.equal((await S.ambilReturBulanan("utama", "FEBRUARI")).baris.length, 1);
+  assert.equal((await S.ambilReturBulanan("utama", "MARET")).baris.length, 4);
+  assert.equal(await jumlah(pg, "retur_bulan_baris"), 5);
+});
+
+test("timpa yang gagal di tengah jalan: transaksi dibatalkan, data lama bulan itu tetap utuh", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanReturBulanan("utama", "FEBRUARI", "lama.xlsx", BERKAS);
+  await pg.exec("create function gagal() returns trigger language plpgsql as $$ begin if new.no = 2 then raise exception 'galat uji'; end if; return new; end $$; create trigger t before insert on retur_bulan_baris for each row execute function gagal()");
+  const asli = console.error;
+  console.error = () => {};
+  try {
+    const r = await S.simpanReturBulanan("utama", "FEBRUARI", "baru.xlsx", BERKAS, true);
+    assert.equal(r.sukses, false);
+    assert.doesNotMatch(r.pesan, /galat uji/, "pesan database tidak dibocorkan ke layar");
+  } finally {
+    console.error = asli;
+  }
+  assert.equal((await S.daftarReturBulanan("utama")).daftar[0].namaBerkas, "lama.xlsx");
+  assert.equal(await jumlah(pg, "retur_bulan_baris"), 4);
+});
+
+test("cadangan Drive: nama berkas per bulan ditentukan server; hanya untuk bulan yang tersimpan, berkas .xlsx, dan Admin Utama; gagal di Drive dilaporkan", opsi, async () => {
+  const pg = await siapkan();
+  const kiriman = [];
+  globalThis.__ujiGas = async (k) => { kiriman.push(k); return { sukses: true }; };
+  const isi = "UEsDBBQAAAAIAA==";
+  assert.match((await S.cadangkanReturBulanan("utama", "FEBRUARI", isi)).pesan, /belum ada/);
+  await S.simpanReturBulanan("utama", "FEBRUARI", "a.xlsx", BERKAS, false);
+  assert.equal((await S.cadangkanReturBulanan("utama", "februari", isi)).sukses, true);
+  assert.deepEqual(kiriman, [{ namaBerkas: "Data_Retur_FEBRUARI_2027.xlsx", dataBase64: isi }]);
+  for (const t of ["kec", "verif", "tidak-ada"]) assert.equal((await S.cadangkanReturBulanan(t, "FEBRUARI", isi)).sukses, false, t);
+  for (const buruk of ["", "aGFsbw==", 5, "UEsDB<script>", "UEsDB" + "A".repeat(4 * 1024 * 1024)]) assert.match((await S.cadangkanReturBulanan("utama", "FEBRUARI", buruk)).pesan, /tidak valid/);
+  assert.equal((await S.cadangkanReturBulanan("utama", "BULAN13", isi)).sukses, false);
+  assert.equal(kiriman.length, 1);
+  globalThis.__ujiGas = async () => ({ sukses: false, pesan: "Aksi tidak dikenali" });
+  assert.deepEqual(await S.cadangkanReturBulanan("utama", "FEBRUARI", isi), { sukses: false, pesan: "Aksi tidak dikenali" });
+  assert.equal(await jumlah(pg, "retur_bulan"), 1);
+  globalThis.__ujiGas = undefined;
+});
+
+test("hapus: satu bulan beserta barisnya; bulan tak dikenal atau belum ada ditolak", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanReturBulanan("utama", "FEBRUARI", "f.xlsx", BERKAS);
+  assert.equal((await S.hapusReturBulanan("utama", "PEBRUARI")).sukses, false);
+  assert.equal((await S.hapusReturBulanan("utama", "MARET")).sukses, false);
+  const asli = console.log;
+  console.log = () => {};
+  try { assert.equal((await S.hapusReturBulanan("utama", "FEBRUARI")).sukses, true); } finally { console.log = asli; }
+  assert.equal(await jumlah(pg, "retur_bulan_baris"), 0);
+});

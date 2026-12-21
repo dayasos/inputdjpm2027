@@ -24,14 +24,24 @@ function tidur(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-export async function panggilGasAdmin(
+export function panggilGasAdmin(
   aksi: "hapusBerkasDrive" | "hapusFolderDrive",
   konteks: Record<string, unknown>,
 ): Promise<HasilGasDrive> {
-  const url = (Deno.env.get("GAS_DRIVE_URL") || "").trim();
-  const secret = (Deno.env.get("GAS_ADMIN_SECRET") || "").trim();
+  return panggilGas("GAS_DRIVE_URL", "GAS_ADMIN_SECRET", aksi, konteks);
+}
+
+// Cadangan data retur memakai proyek Apps Script TERSENDIRI (gas/cadangan-retur/Kode.gs), dengan alamat dan kata sandinya sendiri:
+//   GAS_CADANGAN_URL, GAS_CADANGAN_SECRET (= Script Property RAHASIA di proyek itu).
+export function panggilGasCadangan(konteks: { namaBerkas: string; dataBase64: string }): Promise<HasilGasDrive> {
+  return panggilGas("GAS_CADANGAN_URL", "GAS_CADANGAN_SECRET", "simpanCadanganRetur", konteks);
+}
+
+async function panggilGas(envUrl: string, envSecret: string, aksi: string, konteks: Record<string, unknown>): Promise<HasilGasDrive> {
+  const url = (Deno.env.get(envUrl) || "").trim();
+  const secret = (Deno.env.get(envSecret) || "").trim();
   if (!url || !secret) {
-    return { sukses: false, pesan: "Konfigurasi server belum lengkap (GAS_DRIVE_URL/GAS_ADMIN_SECRET)." };
+    return { sukses: false, pesan: `Konfigurasi server belum lengkap (${envUrl}/${envSecret}).` };
   }
 
   let terakhir: HasilGasDrive = { sukses: false, pesan: "Tidak ada respons dari layanan Drive." };

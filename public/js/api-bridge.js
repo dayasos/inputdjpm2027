@@ -435,6 +435,7 @@ const AKSI_BACA_AMAN_DIRETRY = new Set([
   'pulihkanSesi',
   'ambilStatusPeriode', // alias statusInputKecKem TANPA cache: jam server selalu segar
   'ambilDetailBatchPembayaran',
+  'pratinjauReturBulanan', 'daftarReturBulanan', 'ambilReturBulanan', // Tools > Retur: SELECT murni (domains/returBulanan.ts)
   'getDaftarBerkasTidakLengkapUntukWA',
   'getAgregatVerifikasi', // agregat hasil kerja verifikator: SELECT murni, tanpa cache SWR (domains/agregatVerifikasi.ts)
   'getRingkasanVerifikasiSaya', // badge verifikator: SELECT murni (domains/verifikasi.ts)
