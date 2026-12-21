@@ -4,6 +4,8 @@
    browser saat runtime -- lihat catatan "kenapa tidak pakai CDN" di index.html). */
 @source "./index.html";
 @source "./public/js/**/*.js";
+/* Pustaka pihak ketiga yang diminifikasi (bukan HTML aplikasi): kata acak di dalamnya (mis. "row-1") jangan sampai dianggap kelas. */
+@source not "./public/js/vendor/exceljs.min.js";
 
 /* Kelas yang dibentuk dinamis lewat template literal (mis. `bg-${warnaBox}-50` di
    app-transaksi.js renderBaca()) tidak bisa dideteksi scanner statis di atas -- daftarkan

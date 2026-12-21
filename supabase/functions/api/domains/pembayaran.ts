@@ -146,6 +146,9 @@ function bangunRekap(baris: BarisHitung[]) {
   return Object.values(rekap);
 }
 
+// Baris per INSERT saat membuat batch (dikirim sebagai array per kolom, jadi tidak terikat batas 65.535 parameter).
+const UKURAN_POTONGAN_SIMPAN = 5000;
+
 // Buat (atau timpa, kalau kombinasi tahun+bulan+jenis yang sama sudah ada -- "Buat Ulang")
 // snapshot beku dari data_detail SAAT INI. Satu transaksi: header batch di-upsert, baris lama
 // (kalau ada) dihapus lalu diganti baris baru -- supaya tidak pernah ada baris "nyangkut" dari
@@ -189,16 +192,34 @@ export async function buatBatchPembayaran(token: string, bulan: string, jenis: s
 
       await trx`delete from pembayaran_baris where batch_id = ${batchId}`;
 
-      for (const b of baris) {
+      // Disimpan per potongan (bukan satu INSERT per baris). Dulu 13 ribuan INSERT berurutan menghabiskan jatah CPU Edge Function
+      // ("CPU Time exceeded" -> HTTP 546, 21 Des 2026). Isi & aturan sama persis: ON CONFLICT (batch_id, nik) DO NOTHING tetap
+      // melewati NIK kembar (juga bila kembar di dalam satu potongan).
+      // Lewat unnest (satu parameter array per kolom): diukur paling hemat CPU (±0,15 dtk vs ±0,8 dtk dgn VALUES per baris).
+      for (let i = 0; i < baris.length; i += UKURAN_POTONGAN_SIMPAN) {
+        const p = baris.slice(i, i + UKURAN_POTONGAN_SIMPAN);
         await trx`
           insert into pembayaran_baris (
             batch_id, tahun, data_detail_id, nama, nik, layanan, layanan_kode,
             nomor_rekening, kecamatan, kelurahan, umur,
             jumlah_kotor, jkm, jkk, jumlah_potongan, jumlah_diterima
-          ) values (
-            ${batchId}, ${b.tahun}, ${b.dataDetailId}, ${b.nama}, ${b.nik}, ${b.layanan}, ${b.layananKode},
-            ${b.nomorRekening}, ${b.kecamatan}, ${b.kelurahan}, ${b.umur},
-            ${b.jumlahKotor}, ${b.jkm}, ${b.jkk}, ${b.jumlahPotongan}, ${b.jumlahDiterima}
+          )
+          select ${batchId}::bigint, * from unnest(
+            ${p.map((b) => b.tahun)}::int[],
+            ${p.map((b) => b.dataDetailId)}::bigint[],
+            ${p.map((b) => b.nama)}::text[],
+            ${p.map((b) => b.nik)}::text[],
+            ${p.map((b) => b.layanan)}::text[],
+            ${p.map((b) => b.layananKode)}::text[],
+            ${p.map((b) => b.nomorRekening)}::text[],
+            ${p.map((b) => b.kecamatan ?? null)}::text[],
+            ${p.map((b) => b.kelurahan ?? null)}::text[],
+            ${p.map((b) => b.umur)}::int[],
+            ${p.map((b) => b.jumlahKotor)}::int[],
+            ${p.map((b) => b.jkm)}::int[],
+            ${p.map((b) => b.jkk)}::int[],
+            ${p.map((b) => b.jumlahPotongan)}::int[],
+            ${p.map((b) => b.jumlahDiterima)}::int[]
           )
           on conflict (batch_id, nik) do nothing
         `;
@@ -413,9 +434,91 @@ function terapkanMergeBlokTtdRekap(ws: any, barisMulai: number, jumlahBaris: num
   }
 }
 
+// Data untuk menyusun .xlsx DI BROWSER (public/js/app-pembayaran-excel.js). Menyusun ±13 ribu baris dengan exceljs di Edge Function
+// melewati batas CPU (diukur 21 Des 2026: memuat exceljs ±1,5 dtk + menulis ±2,5 dtk -> HTTP 546), jadi server hanya mengirim
+// snapshot beku yang SAMA PERSIS dengan yang dibaca unduhExcelBatch() di bawah (kueri & urutan sama), browser yang menyusun dokumennya.
+// Dikirim PER HALAMAN: Worker Cloudflare membongkar & menyusun ulang setiap jawaban JSON (worker/index.js), dan satu jawaban ±3,8 MB
+// berisiko melewati batas CPU Worker. Halaman 0 juga membawa kepala batch + pejabat/SK; `versiBatch` mencegah halaman bercampur
+// bila batch dibuat ulang di tengah pengambilan. Urutan dikunci (layanan_kode, umur, id) agar LIMIT/OFFSET tidak melompat/menggandakan.
+export const BARIS_PER_HALAMAN_EXCEL = 2000;
+export async function ambilDataExcelBatch(token: string, batchId: number, halaman?: number) {
+  try {
+    await wajibUtama(token);
+  } catch (e) {
+    return { sukses: false, pesan: e instanceof Error ? e.message : String(e) };
+  }
+
+  const hal = Math.max(0, Math.floor(Number(halaman) || 0));
+  try {
+    const batchRows = await sql`
+      select id, tahun, bulan, jenis, diperbarui_at from pembayaran_batch
+      where id = ${batchId} and tahun = ${TAHUN_AKTIF}
+      limit 1
+    `;
+    if (batchRows.length === 0) {
+      return { sukses: false, pesan: "Batch pembayaran tidak ditemukan." };
+    }
+    const batch = batchRows[0];
+    const diperbarui = batch.diperbarui_at instanceof Date ? batch.diperbarui_at : new Date(batch.diperbarui_at);
+    const versiBatch = isNaN(diperbarui.getTime()) ? String(batch.diperbarui_at) : diperbarui.toISOString();
+
+    const hitung = await sql`select count(*)::int as n from pembayaran_baris where batch_id = ${batchId}`;
+    const totalBaris = Number(hitung[0]?.n) || 0;
+    if (totalBaris === 0) {
+      return { sukses: false, pesan: "Batch ini belum punya data baris (kosong)." };
+    }
+    const jumlahHalaman = Math.ceil(totalBaris / BARIS_PER_HALAMAN_EXCEL);
+    if (hal >= jumlahHalaman) {
+      return { sukses: false, pesan: "Halaman data Excel tidak ada." };
+    }
+
+    const baris = await sql`
+      select nama, nik, layanan, layanan_kode, nomor_rekening, kecamatan, kelurahan, umur,
+             jumlah_kotor, jkm, jkk, jumlah_potongan, jumlah_diterima
+      from pembayaran_baris
+      where batch_id = ${batchId}
+      order by layanan_kode, umur, id
+      limit ${BARIS_PER_HALAMAN_EXCEL} offset ${hal * BARIS_PER_HALAMAN_EXCEL}
+    `;
+    const potongan = { sukses: true, halaman: hal, jumlahHalaman, totalBaris, versiBatch, baris: [...baris] };
+    if (hal > 0) return potongan;
+
+    let pejabat: unknown[] = [];
+    let sk: unknown[] = [];
+    let nomorSk: string | null = null;
+    let tanggalSk: string | null = null; // "YYYY-MM-DD" (tanggal kalender, sama dgn formatTanggalSkIndo yang membaca bagian UTC)
+    if (batch.jenis !== "BPJS") {
+      pejabat = await sql`select peran, nama, jabatan, nip from pejabat_ttd`;
+      sk = await sql`select layanan_kode, jumlah_sk from sk_layanan`;
+      const refRows = await sql`select nomor_sk, tanggal_sk from referensi_sk_walikota where id = 1`;
+      nomorSk = refRows[0]?.nomor_sk || null;
+      const t = refRows[0]?.tanggal_sk;
+      if (t) {
+        const d = t instanceof Date ? t : new Date(t);
+        if (!isNaN(d.getTime())) {
+          tanggalSk = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+        }
+      }
+    }
+
+    return {
+      ...potongan,
+      batch: { id: batch.id, tahun: batch.tahun, bulan: batch.bulan, jenis: batch.jenis },
+      pejabat: [...pejabat],
+      sk: [...sk],
+      nomorSk,
+      tanggalSk,
+    };
+  } catch (error) {
+    return { sukses: false, pesan: String(error) };
+  }
+}
+
 // Generate .xlsx dari batch yang SUDAH TERSIMPAN (bukan hitung ulang dari data_detail) -- baca
 // snapshot beku di pembayaran_baris, persis prinsip "dokumen yang sudah dibuat tidak berubah".
 // Kontrak respons sama seperti eksporDataKeSpreadsheet(): { sukses, base64, namaFile }.
+// TIDAK LAGI dipanggil halaman Tools (sejak 21 Des 2026; batas CPU, lihat ambilDataExcelBatch). Dipertahankan sebagai ACUAN tata letak:
+// scripts/uji/pembayaran-excel-browser.test.mjs memastikan app-pembayaran-excel.js menghasilkan dokumen yang sama persis dengan fungsi ini.
 export async function unduhExcelBatch(token: string, batchId: number) {
   try {
     await wajibUtama(token);
@@ -439,7 +542,7 @@ export async function unduhExcelBatch(token: string, batchId: number) {
              jumlah_kotor, jkm, jkk, jumlah_potongan, jumlah_diterima
       from pembayaran_baris
       where batch_id = ${batchId}
-      order by layanan_kode, umur
+      order by layanan_kode, umur, id
     `;
     if (baris.length === 0) {
       return { sukses: false, pesan: "Batch ini belum punya data baris (kosong)." };

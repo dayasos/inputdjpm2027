@@ -2281,21 +2281,18 @@ function toolsTampilkanPreviewRekap(rekap) {
   wrap.innerHTML = html;
 }
 
+// File Excel disusun di browser oleh app-pembayaran-excel.js (dimuat saat dibutuhkan): menyusunnya di server melewati batas CPU (HTTP 546, 21 Des 2026).
 window.toolsDownloadBatch = function (batchId) {
   if (!pastikanLogin()) return;
-  tampilkanToast('Menyiapkan file Excel...', 'info');
-  google.script.run
-    .withSuccessHandler(function (res) {
-      if (!res || !res.sukses) {
-        tampilkanToast('Gagal: ' + (res ? res.pesan : 'tidak diketahui'), 'gagal', { durasi: 6000 });
-        return;
-      }
-      unduhFileBase64(res.base64, res.namaFile);
-    })
-    .withFailureHandler(function (err) {
-      tampilkanToast(pesanErrorRamah(err), 'gagal', { durasi: 6000 });
-    })
-    .unduhExcelBatch(dataPengguna.token, batchId);
+  const jalankan = function () { window.DJPMPembayaranExcel.unduh(dataPengguna.token, batchId); };
+  if (window.DJPMPembayaranExcel) { jalankan(); return; }
+  if (document.getElementById('skrip-pembayaran-excel')) { tampilkanToast('Modul Excel sedang dimuat, tunggu sebentar.', 'info'); return; }
+  const s = document.createElement('script');
+  s.id = 'skrip-pembayaran-excel';
+  s.onerror = function () { s.remove(); tampilkanToast('Modul Excel gagal dimuat. Periksa koneksi, lalu coba lagi.', 'gagal', { durasi: 6000 }); };
+  s.onload = function () { if (window.DJPMPembayaranExcel) jalankan(); else s.onerror(); };
+  s.src = '/js/app-pembayaran-excel.js?v=20271221';
+  document.head.appendChild(s);
 };
 
 function toolsMuatPejabat() {

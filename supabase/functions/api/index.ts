@@ -45,6 +45,7 @@ import {
 } from "./domains/upload.ts";
 import {
   ambilDaftarBatchPembayaran,
+  ambilDataExcelBatch,
   ambilDetailBatchPembayaran,
   ambilPejabatTtd,
   ambilReferensiSkWalikota,
@@ -253,6 +254,7 @@ const ALLOWED: Record<string, Handler> = {
   buatTokenSSORetur,
   buatBatchPembayaran,
   ambilDaftarBatchPembayaran,
+  ambilDataExcelBatch,
   ambilDetailBatchPembayaran,
   ambilPejabatTtd,
   simpanPejabatTtd,
