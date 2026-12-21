@@ -868,7 +868,10 @@ function terapkanHakAkses(role, kecamatan, inputDitutup) {
   if (_tabInput) _tabInput.click();
 
   const btnReturKematian = document.getElementById('btn-retur-kematian');
-  if (btnReturKematian) btnReturKematian.classList.toggle('hidden', isMui);
+  if (btnReturKematian) {
+    btnReturKematian.classList.toggle('hidden', isMui);
+    btnReturKematian.title = role === "UTAMA" ? "Retur & Kematian" : "Retur & Kematian (sedang dalam pengembangan)";
+  }
   const btnKeluar = document.getElementById('btn-keluar-aplikasi');
   if (btnKeluar) btnKeluar.classList.remove('hidden');
   const fabGantiPassword = document.getElementById('fab-ganti-password');
@@ -1073,11 +1076,11 @@ function periksaStatusAkses() {
 }
 window.periksaStatusAkses = periksaStatusAkses;
 
-// SEMENTARA (2026-11-19): aplikasi Retur & Kematian belum siap. Server juga menolak membuat token SSO (sso.ts, RETUR_DALAM_PENGEMBANGAN); ubah keduanya untuk membuka kembali.
+// SEMENTARA (2026-11-19): aplikasi Retur & Kematian belum siap; hanya Admin Utama yang boleh masuk (dibuka 2026-12-21). Server juga menolak membuat token SSO (sso.ts, RETUR_DALAM_PENGEMBANGAN); ubah keduanya untuk membuka kembali.
 const RETUR_DALAM_PENGEMBANGAN = true;
 document.getElementById('btn-retur-kematian').addEventListener('click', function () {
   if (!pastikanLogin()) return;
-  if (RETUR_DALAM_PENGEMBANGAN) {
+  if (RETUR_DALAM_PENGEMBANGAN && dataPengguna.role !== "UTAMA") {
     tampilkanToast('Aplikasi Retur & Kematian sedang dalam pengembangan dan belum dapat dibuka. Mohon tunggu informasi selanjutnya.', 'info', { durasi: 7000 });
     return;
   }
