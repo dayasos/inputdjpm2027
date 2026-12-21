@@ -65,6 +65,7 @@
     'BILAL', 'GMM', 'GSB', 'GSH', 'GSK', 'GSM', 'IMAM', 'KHATIB', 'N. MASJID', 'N. MUSHOLLA',
     'PENATUA', 'P. KUBUR', 'P. GEREJA', 'P. KUIL', 'PGK', 'USTADZ', 'USTADZAH',
   ];
+  var LAYANAN_DISEMBUNYIKAN = ['GSK'];   // di REKAP hanya muncul bila ada datanya
   var BULAN_INDO = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI',
     'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
 
@@ -174,7 +175,8 @@
     var barisHeaderRekap = rekapAoa.length;
     var barisDataAwalRekap = barisHeaderRekap + 1;
     var totSk = 0, totBayar = 0, totBwh = 0, totAts = 0, totUang = 0;
-    URUTAN_LAYANAN_REKAP.forEach(function (kode, idx) {
+    var urutanRekap = URUTAN_LAYANAN_REKAP.filter(function (kode) { return LAYANAN_DISEMBUNYIKAN.indexOf(kode) === -1 || (grup[kode] || []).length > 0; });
+    urutanRekap.forEach(function (kode, idx) {
       var rows = grup[kode] || [];
       var bwh65 = rows.filter(function (r) { return r.umur < 65; }).length;
       var ats65 = rows.length - bwh65;
@@ -183,7 +185,7 @@
       rekapAoa.push([idx + 1, NAMA_LAYANAN_DARI_KODE[kode] || kode, sk === null ? '-' : sk, rows.length, bwh65, ats65, uang, uang, '']);
       totSk += sk === null ? 0 : sk; totBayar += rows.length; totBwh += bwh65; totAts += ats65; totUang += uang;
     });
-    var barisJumlahRekap = barisDataAwalRekap + URUTAN_LAYANAN_REKAP.length;
+    var barisJumlahRekap = barisDataAwalRekap + urutanRekap.length;
     rekapAoa.push(['', 'JUMLAH', totSk, totBayar, totBwh, totAts, totUang, totUang, '']);
     rekapAoa.push([]);
     var blokTtdRekap = bangunBlokTtdRekap(teksTtd, batch.tahun, pptk);

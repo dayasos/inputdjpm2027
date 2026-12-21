@@ -396,6 +396,10 @@ const URUTAN_LAYANAN_REKAP = [
   "PENATUA", "P. KUBUR", "P. GEREJA", "P. KUIL", "PGK", "USTADZ", "USTADZAH",
 ];
 
+// Guru Sekolah Kong Hu Chu tidak ada penerimanya (diminta disembunyikan 21 Des 2026): tak tampil di daftar Jumlah SK, dan di REKAP hanya
+// muncul bila ternyata ada datanya (supaya JUMLAH tidak pernah kurang).
+const LAYANAN_DISEMBUNYIKAN = ["GSK"];
+
 // Nama layanan LENGKAP per kode -- REKAP menampilkan nama lengkap (mis. "BILAL JENAZAH"), bukan
 // kode singkat, di kolom LAYANAN. Kebalikan dari MAP_LAYANAN_KODE.
 const NAMA_LAYANAN_DARI_KODE: Record<string, string> = Object.fromEntries(
@@ -645,7 +649,8 @@ export async function unduhExcelBatch(token: string, batchId: number) {
       const barisDataAwalRekap = barisHeaderRekap + 1; // baris 5
       const rekapAoa: unknown[][] = [...rekapAoaAwal];
       let totSk = 0, totBayar = 0, totBwh = 0, totAts = 0, totUang = 0;
-      URUTAN_LAYANAN_REKAP.forEach((kode: string, idx: number) => {
+      const urutanRekap = URUTAN_LAYANAN_REKAP.filter((kode: string) => !LAYANAN_DISEMBUNYIKAN.includes(kode) || (grup[kode] || []).length > 0);
+      urutanRekap.forEach((kode: string, idx: number) => {
         const rows = grup[kode] || [];
         const bwh65 = rows.filter((r: any) => r.umur < 65).length;
         const ats65 = rows.length - bwh65;
@@ -657,7 +662,7 @@ export async function unduhExcelBatch(token: string, batchId: number) {
         ]);
         totSk += sk ?? 0; totBayar += rows.length; totBwh += bwh65; totAts += ats65; totUang += uang;
       });
-      const barisDataAkhirRekap = barisDataAwalRekap + URUTAN_LAYANAN_REKAP.length - 1;
+      const barisDataAkhirRekap = barisDataAwalRekap + urutanRekap.length - 1;
       const barisJumlahRekap = barisDataAkhirRekap + 1;
       rekapAoa.push(["", "JUMLAH", totSk, totBayar, totBwh, totAts, totUang, totUang, ""]);
       rekapAoa.push([]);
@@ -823,6 +828,7 @@ export async function ambilSkLayanan(token: string) {
     // Urutkan sesuai URUTAN_LAYANAN_REKAP (bukan alfabetis) supaya form di frontend konsisten
     // dengan urutan yang dipakai di dokumen Excel.
     const urut = URUTAN_LAYANAN_REKAP
+      .filter((kode: string) => !LAYANAN_DISEMBUNYIKAN.includes(kode))
       .map((kode: string) => rows.find((r: any) => r.layanan_kode === kode))
       .filter(Boolean)
       .map((r: any) => ({ layananKode: r!.layanan_kode, namaLengkap: NAMA_LAYANAN_DARI_KODE[r!.layanan_kode] || r!.layanan_kode, jumlahSk: r!.jumlah_sk }));

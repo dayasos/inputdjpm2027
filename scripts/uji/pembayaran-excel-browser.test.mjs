@@ -276,3 +276,31 @@ test("kabel: tombol Excel & Hapus memakai modul browser, berkas & pustaka termua
   assert.match(baca("supabase/functions/api/index.ts"), /\r?\n  ambilDataExcelBatch,\r?\n/, "aksi terdaftar di ALLOWED");
   assert.match(baca("supabase/functions/api/index.ts"), /\r?\n  hapusBatchPembayaran,\r?\n  ambilDetailBatchPembayaran,/, "aksi hapus terdaftar di ALLOWED");
 });
+
+test("Kong Hu Chu: tak ada di REKAP saat kosong, muncul bila ada datanya (server = browser); tak ada di daftar Jumlah SK", async () => {
+  for (const ada of [false, true]) {
+    const dasar = db(KASUS[0]);
+    const gsk = R("GURU KHC", "1271000000000099", "GURU SEKOLAH KONG HU CHU", "GSK", 40);
+    const { mod, tiruan } = await muatServer((teks, nilai) => {
+      const h = dasar(teks, nilai);
+      if (!ada || !/from pembayaran_baris/.test(teks)) return h;
+      return /count\(\*\)/.test(teks) ? [{ n: h[0].n + 1 }] : [...h, { ...gsk }];
+    });
+    const acuan = await mod.unduhExcelBatch("T-UTAMA", 7);
+    assert.equal(acuan.sukses, true, acuan.pesan);
+    const logAcuan = JSON.parse(Buffer.from(acuan.base64, "base64").toString("utf8"));
+    const res = await B.kumpulkanHalaman((h) => mod.ambilDataExcelBatch("T-UTAMA", 7, h).then((r) => JSON.parse(JSON.stringify(r))));
+    const log = JSON.parse(new TextDecoder().decode(await B.susunWorkbook(tiruan, res).xlsx.writeBuffer()));
+    assert.deepEqual(log, logAcuan);
+    const rekap = log.find((l) => l[0] === "baris" && l[1] === "REKAP")[2];
+    const awal = rekap.findIndex((r) => r[0] === "NO") + 1, akhir = rekap.findIndex((r) => r[1] === "JUMLAH");
+    const isi = rekap.slice(awal, akhir);
+    assert.equal(isi.length, ada ? 17 : 16);
+    assert.equal(isi.some((r) => r[1] === "GURU SEKOLAH KONG HU CHU"), ada);
+    assert.deepEqual(isi.map((r) => r[0]), isi.map((_r, i) => i + 1), "nomor urut tanpa lompatan");
+    assert.equal(rekap[akhir][3], isi.reduce((s, r) => s + r[3], 0), "JUMLAH = semua baris");
+  }
+  const { mod } = await muatServer((teks) => (/from sk_layanan/.test(teks) ? [{ layanan_kode: "GSK", jumlah_sk: null }, { layanan_kode: "GSH", jumlah_sk: 3 }, { layanan_kode: "GSM", jumlah_sk: 5 }] : []));
+  const sk = await mod.ambilSkLayanan("T-UTAMA");
+  assert.deepEqual(sk.daftar.map((r) => r.layananKode), ["GSH", "GSM"]);
+});
