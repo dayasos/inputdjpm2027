@@ -285,6 +285,35 @@ try {
 
   cek("Keterangan format sesuai kenyataan (tidak lagi menyebut baris 3)", await js("(() => { const t = document.getElementById('retur-proses').closest('div.bg-slate-50').textContent; return /10 baris pertama/.test(t) && /Pilih bulan di atas/.test(t) && !/baris 3/.test(t); })()"));
 
+  // ---- Reset
+  await siapkan("JUNI", { a1: "JUNI", baris: BARIS14 });
+  const dataSebelumReset = JSON.stringify([...simpanan.keys()]);
+  cek("Reset: tombol ada di samping Proses", await js("!!document.getElementById('retur-reset') && document.getElementById('retur-reset').parentElement === document.getElementById('retur-proses').parentElement"));
+  await klik("#retur-reset");
+  cek("Reset: pratinjau, berkas, dan bulan dikosongkan; Proses siap dipakai", await js("document.getElementById('retur-hasil').classList.contains('hidden') && !document.getElementById('retur-simpan') && document.getElementById('retur-berkas').value === '' && document.getElementById('retur-bulan').value === '' && !document.getElementById('retur-proses').disabled"));
+  cek("  data tersimpan tidak berubah (tidak ada permintaan simpan/hapus)", JSON.stringify([...simpanan.keys()]) === dataSebelumReset);
+  await klik("#retur-proses"); await tidur(400);
+  cek("  Proses sesudah Reset tanpa berkas: diminta memilih berkas", /Pilih berkas/.test(await teks("#toast-container")) && !(await js("!!document.getElementById('retur-simpan')")));
+  await pilihBulan("JUNI"); await pilihBerkas({ a1: "JUNI", baris: BARIS14 });
+  lambat.set("pratinjauReturBulanan", 1500); await klik("#retur-proses"); await tidur(300);
+  await klik("#retur-reset"); await tidur(2200);
+  cek("Reset saat Proses masih berjalan: jawaban yang terlambat tidak memunculkan pratinjau; tombol Proses tidak macet", await js("document.getElementById('retur-hasil').classList.contains('hidden') && !document.getElementById('retur-simpan') && !document.getElementById('retur-proses').disabled"));
+  await klik("#retur-daftar tbody tr:nth-child(1) button");
+  await tidur(800); await klik("#retur-reset");
+  cek("Reset juga menutup tampilan 'Lihat' data tersimpan", await js("document.getElementById('retur-hasil').classList.contains('hidden')"));
+
+  // Reset ditekan SESUDAH Simpan diklik tetapi sebelum server menjawab: permintaan tidak bisa dibatalkan, jadi data tetap
+  // tersimpan, cadangan tetap berjalan, dan layar tetap kosong (tidak terisi kembali).
+  await siapkan("NOVEMBER", { a1: "NOVEMBER", baris: BARIS14 });
+  const cadanganSebelum = panggilan.filter((p) => p.a === "cadangkanReturBulanan").length;
+  await js("document.getElementById('toast-container').textContent = ''; true");
+  lambat.set("simpanReturBulanan", 1500); await klik("#retur-simpan"); await tidur(300);
+  await klik("#retur-reset"); await tidur(2800);
+  cek("Reset di tengah penyimpanan: data tetap tersimpan dan pemberitahuan tampil", simpanan.has("NOVEMBER") && /tersimpan/.test(await teks("#toast-container")), await teks("#toast-container"));
+  cek("  cadangan Drive tetap dikirim untuk bulan itu, dan daftar tersimpan diperbarui", panggilan.filter((p) => p.a === "cadangkanReturBulanan").length === cadanganSebelum + 1 && /NOVEMBER/.test(await teks("#retur-daftar")));
+  cek("  layar tetap kosong dan siap dipakai (tidak terisi kembali)", await js("document.getElementById('retur-hasil').classList.contains('hidden') && document.getElementById('retur-bulan').value === '' && !document.getElementById('retur-proses').disabled"));
+  simpanan.delete("NOVEMBER");
+
   // ---- format tanpa nama bulan di A1: judul di baris 1, data mulai baris 2
   const FORMAT_BARU = [{ nama: "Sheet1", barisJudul: 1, baris: [["99900000000001", "WARGA DUA"], ["10302030019234", "BANK SUMUT"]] }];
   await pilihBulan(""); sebelum2 = jumlahPratinjau(); await js("document.getElementById('toast-container').textContent = ''; true");

@@ -216,7 +216,12 @@
 
     el.proses = tombol('Proses', UTAMA, proses);
     el.proses.id = 'retur-proses';
-    grid.appendChild(kBulan); grid.appendChild(kBerkas); grid.appendChild(el.proses);
+    el.reset = tombol('Reset', GARIS, resetOlah);
+    el.reset.id = 'retur-reset';
+    el.reset.title = 'Kosongkan pilihan bulan, berkas, dan pratinjau. Data retur yang sudah tersimpan tidak berubah.';
+    var tombolAksi = buat('div', 'flex gap-2');
+    tombolAksi.appendChild(el.proses); tombolAksi.appendChild(el.reset);
+    grid.appendChild(kBulan); grid.appendChild(kBerkas); grid.appendChild(tombolAksi);
     kartu.appendChild(grid);
     kartu.appendChild(buat('p', 'text-xs text-slate-500 mt-2', 'Format: judul kolom "NO. REK" (kolom A) dan "NAMA" (kolom B) di salah satu dari 10 baris pertama, data di bawahnya. Pilih bulan di atas (bila A1 berisi nama bulan, bulan terisi otomatis). Proses hanya menampilkan pratinjau, belum menyimpan.'));
     el.bulan.addEventListener('change', batalkanPratinjau);
@@ -246,6 +251,13 @@
     pratinjau = null;
     kosongkanHasil();
     pulihkanTombol(el.proses);
+  }
+
+  /** Mulai dari awal: bulan, berkas, dan hasil olahan di layar dikosongkan. Data tersimpan tidak disentuh. */
+  function resetOlah() {
+    batalkanPratinjau(); // juga membuat jawaban server yang masih ditunggu menjadi basi
+    el.berkas.value = '';
+    el.bulan.value = '';
   }
 
   function proses() {
