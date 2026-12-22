@@ -80,12 +80,17 @@ try {
   cek("Klik tombol: panel Retur & Kematian tampil, tanpa membuka tab baru atau meminta token SSO", await tampil("panel-retur-kematian") && (await js("window.__dibuka.length")) === 0 && !aksi.includes("buatTokenSSORetur"), JSON.stringify(aksi));
   cek("  panel lain tersembunyi (Input, Lihat Data, Tools)", !(await tampil("panel-input")) && !(await tampil("panel-rekap")) && !(await tampil("panel-tools")));
   cek("  tombol bertanda aktif, tab lain tidak", await js("document.getElementById('tab-retur-kematian').classList.contains('tab-nav-aktif') && !document.getElementById('tab-tools').classList.contains('tab-nav-aktif') && !document.getElementById('tab-rekap').classList.contains('tab-nav-aktif') && !document.getElementById('tab-input').classList.contains('tab-nav-aktif')"));
-  cek("  isi: pemberitahuan sedang disiapkan + tombol ke Tools > Retur", /sedang disiapkan/.test(await js("document.getElementById('retur-kematian-isi').textContent")) && await tampil("retur-kematian-ke-tools"));
+  cek("  tab 'Import Excel' ada dan aktif; layar Import Excel dimuat (pilih bulan, berkas, Proses)", await js("(() => { const b = document.getElementById('retur-tab-import'); return !!b && b.textContent.trim() === 'Import Excel' && b.getAttribute('aria-pressed') === 'true'; })()") && await js("!!document.getElementById('retur-proses') && !!document.getElementById('retur-daftar')"));
+  cek("  tombol pintas lama dan teks 'sedang disiapkan' sudah tidak ada", await js("!document.getElementById('retur-kematian-ke-tools') && !/sedang disiapkan/.test(document.getElementById('panel-retur-kematian').textContent)"));
+  cek("  Tools kembali satu halaman: tidak ada sub-navigasi Pembayaran | Retur", await js("!document.getElementById('tools-sub-nav') && !document.getElementById('tools-halaman-retur')"));
   await foto("djpm_retur_kematian.png");
 
-  await js("document.getElementById('retur-kematian-ke-tools').click(); true");
-  await tidur(800);
-  cek("Tombol 'Buka Tools > Retur': Tools terbuka di sub-halaman Retur, panel Retur & Kematian tertutup", await tampil("tools-halaman-retur") && !(await tampil("panel-retur-kematian")) && await js("!document.getElementById('tab-retur-kematian').classList.contains('tab-nav-aktif') && document.getElementById('tab-tools').classList.contains('tab-nav-aktif')"));
+  await js("document.getElementById('tab-tools').click(); true");
+  await tidur(500);
+  cek("Pindah ke Tools: panel Tools tampil sebagai satu halaman (Pembayaran utuh), Retur & Kematian tertutup", await tampil("panel-tools") && !(await tampil("panel-retur-kematian")) && await js("document.getElementById('panel-tools').contains(document.getElementById('tools-select-bulan')) && document.getElementById('panel-tools').contains(document.getElementById('btn-tools-buat-batch'))"));
+  await js("document.getElementById('tab-retur-kematian').click(); true");
+  await tidur(500);
+  cek("Kembali ke Retur & Kematian: Import Excel tetap satu kali dibangun", await tampil("panel-retur-kematian") && (await js("document.querySelectorAll('#retur-proses').length")) === 1);
 
   for (const [pemicu, panelTujuan] of [["tab-rekap", "panel-rekap"], ["tab-input", "panel-input"], ["tab-tools", "panel-tools"]]) {
     await js("document.getElementById('tab-retur-kematian').click(); true");

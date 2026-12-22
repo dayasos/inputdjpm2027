@@ -173,3 +173,8 @@ User mengirim format baru: tanpa nama bulan di A1, judul `NO. REK | NAMA` di bar
 - Versi skrip inti disamakan ke 20271228 (api-bridge, app-core, app-transaksi, app-admin, app-kelola-data, alamat-tugas, app-pesan-periode) dan CSS ?v=20271069 (kelas amber tombol lama tak dipakai lagi).
 - Uji: `scripts/uji/layar/retur-kematian.mjs` (22 cek). Suite penuh: 905 lulus, 2 gagal bawaan (tanggal-sensitif, sudah ada di origin/main).
 - Aplikasi Retur lama (retur.djpmkotamedan.web.id) tetap hidup tapi tak ditautkan lagi. Secret `SSO_SECRET_KEY` / `SSO_URL_RETUR` di Supabase boleh dihapus kemudian.
+
+## Retur dipindah ke Retur & Kematian > Import Excel (2026-12-22, LOKAL)
+- Sub-navigasi Tools (Pembayaran | Retur) dihapus: Tools kembali satu halaman Pembayaran (app-tools-subhalaman.js dihapus).
+- Halaman Retur & Kematian kini bertab; tab pertama 'Import Excel' memuat app-retur-bulanan.js (tab lain dibuat satu per satu: tambah di TAB_DALAM + BUKA_TAB pada app-retur-kematian.js).
+- Versi skrip inti disamakan 20271229.

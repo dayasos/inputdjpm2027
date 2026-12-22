@@ -1,4 +1,4 @@
-// Tools > Retur di layar (server TIRUAN yang memakai aturan pencocokan ASLI returCocok.ts). Rencana: plans/plan-tools-pembayaran-retur.md (T4).
+// Retur & Kematian > Import Excel di layar (server TIRUAN yang memakai aturan pencocokan ASLI returCocok.ts). Rencana: plans/plan-tools-pembayaran-retur.md (T4).
 // Uji MANUAL di Chrome sungguhan (BUKAN bagian dari "npm run uji:*").
 // Jalankan:  node scripts/uji/layar/retur-bulanan.mjs
 // Syarat: Chrome terpasang (atau CHROME_PATH), dan server lokal berjalan:  npx vite --port 3123 --strictPort
@@ -123,9 +123,9 @@ try {
   await tidur(2500);
   await js("window.__unduhan = []; const asli = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__unduhan.push(b); return asli(b); }; HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__namaUnduh = this.download; return; } return HTMLElement.prototype.click.call(this); }; true");
 
-  await klik("#tab-tools"); await tidur(800);
-  cek("Modul Retur TIDAK dimuat sebelum sub-halaman Retur dibuka", await js("!window.djpmReturBulanan"));
-  await klik("#tools-sub-retur");
+  await tidur(800);
+  cek("Modul Import Excel TIDAK dimuat sebelum halaman Retur & Kematian dibuka", await js("!window.djpmReturBulanan"));
+  await klik("#tab-retur-kematian");
   await tungguSampai("!!document.getElementById('retur-proses') && /Belum ada data retur/.test(document.getElementById('retur-daftar').textContent)", "layar Retur siap");
   cek("Layar Retur: pilih bulan, berkas, Proses, dan daftar tersimpan (kosong)", true);
 
@@ -278,9 +278,9 @@ try {
   cek("  rekening 14 digit berpemisah: tanpa peringatan", !/14 digit/.test(await teks("#retur-hasil")));
 
   lambat.set("daftarReturBulanan", 1500);
-  await klik("#tools-sub-pembayaran"); await klik("#tools-sub-retur"); await tidur(300);
+  await klik("#tab-tools"); await klik("#tab-retur-kematian"); await tidur(300);
   simpanan.delete("APRIL");
-  await klik("#tools-sub-pembayaran"); await klik("#tools-sub-retur"); await tidur(2200);
+  await klik("#tab-tools"); await klik("#tab-retur-kematian"); await tidur(2200);
   cek("Jawaban daftar yang basi tidak menimpa daftar terbaru", !/APRIL/.test(await teks("#retur-daftar")), await teks("#retur-daftar"));
 
   cek("Keterangan format sesuai kenyataan (tidak lagi menyebut baris 3)", await js("(() => { const t = document.getElementById('retur-proses').closest('div.bg-slate-50').textContent; return /10 baris pertama/.test(t) && /Pilih bulan di atas/.test(t) && !/baris 3/.test(t); })()"));
@@ -326,10 +326,10 @@ try {
   simpanan.delete("AGUSTUS");
 
   gagalDaftar = true;
-  await klik("#tools-sub-pembayaran"); await klik("#tools-sub-retur"); await tidur(900);
+  await klik("#tab-tools"); await klik("#tab-retur-kematian"); await tidur(900);
   cek("Daftar gagal dimuat: pesan tampil, layar tidak rusak", /galat uji daftar/.test(await teks("#retur-daftar")));
   gagalDaftar = false;
-  await klik("#tools-sub-pembayaran"); await klik("#tools-sub-retur"); await tidur(900);
+  await klik("#tab-tools"); await klik("#tab-retur-kematian"); await tidur(900);
   cek("Buka ulang Retur: tidak membangun layar dua kali", (await js("document.querySelectorAll('#retur-proses').length")) === 1);
 
   await kirim("Emulation.setDeviceMetricsOverride", { width: 375, height: 800, deviceScaleFactor: 1, mobile: true });

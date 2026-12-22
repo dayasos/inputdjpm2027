@@ -1,5 +1,5 @@
-// Tools > Retur (khusus Admin Utama): olah Excel retur bank menjadi Data Retur bulan N. Rencana: plans/plan-tools-pembayaran-retur.md (T4).
-// Dimuat saat sub-halaman Retur pertama kali dibuka (app-tools-subhalaman.js). Excel dibaca & disusun DI BROWSER (exceljs); server
+// Retur & Kematian > Import Excel (khusus Admin Utama): olah Excel retur bank menjadi Data Retur bulan N. Rencana: plans/plan-tools-pembayaran-retur.md (T4).
+// Dimuat saat tab Import Excel pertama kali dibuka (app-retur-kematian.js). Excel dibaca & disusun DI BROWSER (exceljs); server
 // hanya menerima daftar {rekening, nama}, mencocokkan, dan menyimpan (domains/returBulanan.ts).
 // Isi berkas bank SELALU ditampilkan lewat textContent. Yang disimpan = persis daftar yang dipratinjau.
 (function (global) {
