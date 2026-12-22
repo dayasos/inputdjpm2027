@@ -96,8 +96,10 @@ async function pilihBerkas({ a1 = "FEBRUARI", judul = ["NO. REK", "NAMA"], baris
       const wb = new ExcelJS.Workbook();
       for (const l of ${JSON.stringify(lembar || [{ nama: "Sheet1", a1, judul, baris: baris || [] }])}) {
         const ws = wb.addWorksheet(l.nama, l.tersembunyi ? { state: 'hidden' } : {});
-        ws.getCell('A1').value = l.a1; ws.getRow(3).values = l.judul || ['NO. REK', 'NAMA'];
-        l.baris.forEach((b, i) => { ws.getCell(4 + i, 1).value = b[0]; ws.getCell(4 + i, 2).value = b[1]; });
+        const bj = l.barisJudul || 3;
+        if (bj > 1) ws.getCell('A1').value = l.a1;
+        ws.getRow(bj).values = l.judul || ['NO. REK', 'NAMA'];
+        l.baris.forEach((b, i) => { ws.getCell(bj + 1 + i, 1).value = b[0]; ws.getCell(bj + 1 + i, 2).value = b[1]; });
       }
       isi = await wb.xlsx.writeBuffer();
     }
@@ -262,6 +264,7 @@ try {
   const kirimanLembar = panggilan.filter((p) => p.a === "pratinjauReturBulanan").pop();
   cek("Beberapa lembar: dipakai lembar yang A1-nya sesuai bulan, dan namanya ditampilkan", kirimanLembar.args[2].length === 1 && kirimanLembar.args[2][0].rekening === "99900000000001" && /lembar "Baru"/.test(await teks("#retur-hasil")), JSON.stringify(kirimanLembar.args.slice(1)));
 
+  let sebelum2 = 0;
   const sebelum = jumlahPratinjau(); await js("document.getElementById('toast-container').textContent = ''; true");
   await siapkan("JULI", { lembar: [{ nama: "A", a1: "JULI", baris: BARIS14 }, { nama: "B", a1: "JULI", baris: BARIS14 }] }); await tidur(300);
   cek("Beberapa lembar berisi data yang tidak bisa dibedakan: ditolak, nama lembar disebut", jumlahPratinjau() === sebelum && /"A", "B"/.test(await teks("#toast-container")), await teks("#toast-container"));
@@ -279,6 +282,19 @@ try {
   simpanan.delete("APRIL");
   await klik("#tools-sub-pembayaran"); await klik("#tools-sub-retur"); await tidur(2200);
   cek("Jawaban daftar yang basi tidak menimpa daftar terbaru", !/APRIL/.test(await teks("#retur-daftar")), await teks("#retur-daftar"));
+
+  cek("Keterangan format sesuai kenyataan (tidak lagi menyebut baris 3)", await js("(() => { const t = document.getElementById('retur-proses').closest('div.bg-slate-50').textContent; return /10 baris pertama/.test(t) && /Pilih bulan di atas/.test(t) && !/baris 3/.test(t); })()"));
+
+  // ---- format tanpa nama bulan di A1: judul di baris 1, data mulai baris 2
+  const FORMAT_BARU = [{ nama: "Sheet1", barisJudul: 1, baris: [["99900000000001", "WARGA DUA"], ["10302030019234", "BANK SUMUT"]] }];
+  await pilihBulan(""); sebelum2 = jumlahPratinjau(); await js("document.getElementById('toast-container').textContent = ''; true");
+  await pilihBerkas({ lembar: FORMAT_BARU }); await proses(); await tidur(300);
+  cek("Tanpa bulan di A1 dan bulan belum dipilih: diminta memilih bulan, tidak dikirim ke server", /Pilih bulan/.test(await teks("#toast-container")) && jumlahPratinjau() === sebelum2, await teks("#toast-container"));
+  await pilihBulan("AGUSTUS"); await proses();
+  cek("Setelah bulan dipilih: berkas judul-di-baris-1 terbaca (2 baris), tanpa peringatan bulan berbeda", /Jumlah 2 /.test(await teks("#retur-ringkasan")) && !/tertulis bulan/.test(await teks("#retur-hasil")), await teks("#retur-ringkasan"));
+  await klik("#retur-simpan"); await tungguSampai("/AGUSTUS/.test(document.getElementById('retur-daftar').textContent)", "AGUSTUS tersimpan");
+  cek("  disimpan tanpa konfirmasi 'bulan berbeda' sebagai AGUSTUS", simpanan.has("AGUSTUS") && !(await dialogTampil()));
+  simpanan.delete("AGUSTUS");
 
   gagalDaftar = true;
   await klik("#tools-sub-pembayaran"); await klik("#tools-sub-retur"); await tidur(900);

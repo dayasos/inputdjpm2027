@@ -105,7 +105,7 @@
     throw new Error('Berkas berisi data di beberapa lembar (' + nama + '). Pilih bulan yang tertulis di A1 lembar yang dimaksud, atau sisakan satu lembar saja.');
   }
 
-  /** Format bank: A1 nama bulan, judul "NO. REK | NAMA" (baris 3), data di bawahnya. */
+  /** Format bank: judul "NO. REK | NAMA" di salah satu dari 10 baris pertama, data di bawahnya; A1 boleh berisi nama bulan (opsional). */
   function bacaBerkas(isi, bulanDipilih) {
     return muatExcelJS().then(function (ExcelJS) {
       var wb = new ExcelJS.Workbook();
@@ -218,7 +218,7 @@
     el.proses.id = 'retur-proses';
     grid.appendChild(kBulan); grid.appendChild(kBerkas); grid.appendChild(el.proses);
     kartu.appendChild(grid);
-    kartu.appendChild(buat('p', 'text-xs text-slate-500 mt-2', 'Format: A1 nama bulan, judul kolom "NO. REK" dan "NAMA" di baris 3, data di bawahnya. Proses hanya menampilkan pratinjau, belum menyimpan.'));
+    kartu.appendChild(buat('p', 'text-xs text-slate-500 mt-2', 'Format: judul kolom "NO. REK" (kolom A) dan "NAMA" (kolom B) di salah satu dari 10 baris pertama, data di bawahnya. Pilih bulan di atas (bila A1 berisi nama bulan, bulan terisi otomatis). Proses hanya menampilkan pratinjau, belum menyimpan.'));
     el.bulan.addEventListener('change', batalkanPratinjau);
     el.berkas.addEventListener('change', batalkanPratinjau);
 

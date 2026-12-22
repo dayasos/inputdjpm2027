@@ -163,3 +163,6 @@ Permintaan user: cadangan data tiap bulan di folder Drive 1GdzJJtuIoVnWH9f0MLMV5
 Rilis (tambahan, oleh user): buat proyek Apps Script BARU dari `gas/cadangan-retur/Kode.gs`, jalankan `siapkan()`, deploy Web app (Execute as Me, Anyone), isi secret `GAS_CADANGAN_URL` + `GAS_CADANGAN_SECRET` di Supabase. Proyek unggah berkas tidak disentuh.
 
 Catatan: editor proyek lama "Sistem Input DJPM 2027" berisi kode versi 2026-09-17 (tertinggal dari yang ter-deploy) -- jangan dibuat versi baru darinya.
+
+## Format berkas bank (2026-12-22)
+User mengirim format baru: tanpa nama bulan di A1, judul `NO. REK | NAMA` di baris 1, data mulai baris 2. Sudah terbaca tanpa ubah kode (judul dicari di 10 baris pertama); bulan dipilih manual. Keterangan di layar diperbarui; uji layar ditambah.
