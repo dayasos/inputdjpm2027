@@ -66,6 +66,42 @@ async function calonPenerima(daftar: MasukanBank[]): Promise<CalonPenerima[]> {
   }));
 }
 
+// STATUS baris retur DIHITUNG SAAT DIBACA dari tabel lapor_retur (tab Lapor Retur; plans/plan-lapor-retur.md bagian 5.4), bukan disimpan:
+// Import Excel bulan yang sama menimpa baris retur, sedangkan laporan tetap. Kunci penghubung = (tahun, bulan, NIK). Laporan DIBATALKAN
+// tidak dihitung. Tanpa laporan aktif, status tersimpan ("BELUM DIUSULKAN UNTUK PERBAIKAN RETUR") yang tampil.
+// URUTAN RILIS: tabel lapor_retur (migrasi 20261222120000) harus sudah ada sebelum kode ini di-deploy.
+const TEKS_STATUS_LAPOR: Record<string, string> = {
+  "DIUSULKAN": "SUDAH DIUSULKAN UNTUK PERBAIKAN RETUR",
+  "DIPROSES": "PERBAIKAN RETUR SEDANG DIPROSES",
+  "KENDALA": "PERBAIKAN RETUR TERKENDALA",
+  "SUDAH DIBAYARKAN": "PERBAIKAN RETUR SUDAH DIBAYARKAN",
+};
+
+/** Peta NIK -> status laporan aktif untuk satu bulan. */
+async function statusLaporanBulan(bulan: string): Promise<Map<string, string>> {
+  const rows = await sql`
+    select nik, status from lapor_retur
+    where tahun = ${TAHUN_AKTIF} and bulan = ${bulan} and status <> 'DIBATALKAN'
+  `;
+  const peta = new Map<string, string>();
+  for (const r of rows) peta.set(String(r.nik), String(r.status));
+  return peta;
+}
+
+/** Status yang ditampilkan/diunduh untuk satu baris retur. Baris tanpa NIK (tidak cocok) tidak pernah punya laporan. */
+function statusTampil(nik: unknown, statusTersimpan: unknown, peta: Map<string, string>): string {
+  const n = String(nik ?? "");
+  const lapor = n ? peta.get(n) : undefined;
+  return lapor ? (TEKS_STATUS_LAPOR[lapor] || lapor) : String(statusTersimpan ?? "");
+}
+
+async function jumlahLaporanBulan(bulan: string): Promise<number> {
+  const r = await sql`
+    select count(*)::int as n from lapor_retur where tahun = ${TAHUN_AKTIF} and bulan = ${bulan} and status <> 'DIBATALKAN'
+  `;
+  return Number(r[0]?.n ?? 0);
+}
+
 async function dataTersimpan(bulan: string) {
   const rows = await sql`
     select h.id, h.nama_berkas, h.dibuat_oleh, h.dibuat_at, count(b.id)::int as jumlah
@@ -75,7 +111,7 @@ async function dataTersimpan(bulan: string) {
   `;
   if (rows.length === 0) return null;
   const r = rows[0];
-  return { jumlah: Number(r.jumlah), namaBerkas: r.nama_berkas, dibuatOleh: r.dibuat_oleh, dibuatAt: r.dibuat_at };
+  return { jumlah: Number(r.jumlah), namaBerkas: r.nama_berkas, dibuatOleh: r.dibuat_oleh, dibuatAt: r.dibuat_at, laporan: await jumlahLaporanBulan(bulan) };
 }
 
 /** Cocokkan tanpa menulis apa pun. */
@@ -87,7 +123,8 @@ export async function pratinjauReturBulanan(token: string, bulan: unknown, dafta
   const masukan = periksaMasukan(daftar);
   if ("pesan" in masukan) return { sukses: false, pesan: masukan.pesan };
   try {
-    const baris = cocokkan(masukan.daftar, await calonPenerima(masukan.daftar));
+    const peta = await statusLaporanBulan(b);
+    const baris = cocokkan(masukan.daftar, await calonPenerima(masukan.daftar)).map((r) => ({ ...r, status: statusTampil(r.nik, r.status, peta) }));
     return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, baris, ringkasan: ringkasan(baris), sudahAda: await dataTersimpan(b) };
   } catch (e) {
     return galat("pratinjau", e);
@@ -161,7 +198,8 @@ export async function daftarReturBulanan(token: string) {
       select h.bulan, h.nama_berkas, h.dibuat_oleh, h.dibuat_at, count(b.id)::int as jumlah,
         (count(*) filter (where b.hasil_cocok = ${HASIL_COCOK}))::int as cocok,
         (count(*) filter (where b.hasil_cocok = ${HASIL_NAMA_BERBEDA}))::int as nama_berbeda,
-        (count(*) filter (where b.hasil_cocok = ${HASIL_TIDAK_DITEMUKAN}))::int as tidak_ditemukan
+        (count(*) filter (where b.hasil_cocok = ${HASIL_TIDAK_DITEMUKAN}))::int as tidak_ditemukan,
+        (select count(*)::int from lapor_retur l where l.tahun = h.tahun and l.bulan = h.bulan and l.status <> 'DIBATALKAN') as laporan
       from retur_bulan h left join retur_bulan_baris b on b.retur_bulan_id = h.id
       where h.tahun = ${TAHUN_AKTIF}
       group by h.id
@@ -175,6 +213,7 @@ export async function daftarReturBulanan(token: string) {
       cocok: Number(r.cocok),
       namaBerbeda: Number(r.nama_berbeda),
       tidakDitemukan: Number(r.tidak_ditemukan),
+      laporan: Number(r.laporan),
     }));
     daftar.sort((x, y) => BULAN_VALID.indexOf(x.bulan) - BULAN_VALID.indexOf(y.bulan));
     return { sukses: true, tahun: TAHUN_AKTIF, daftar };
@@ -197,6 +236,7 @@ export async function ambilReturBulanan(token: string, bulan: unknown) {
       order by r.no
     `;
     if (rows.length === 0) return { sukses: false, pesan: `Data retur bulan ${b} belum ada.` };
+    const peta = await statusLaporanBulan(b);
     const baris = rows.map((r: Record<string, unknown>) => ({
       no: Number(r.no),
       namaRekeningBank: r.nama_rekening_bank,
@@ -210,7 +250,7 @@ export async function ambilReturBulanan(token: string, bulan: unknown) {
       kecamatan: r.kecamatan,
       kelurahan: r.kelurahan,
       noKontak: r.no_kontak,
-      status: r.status,
+      status: statusTampil(r.nik, r.status, peta),
     }));
     return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, baris };
   } catch (e) {
@@ -249,6 +289,7 @@ export async function hapusReturBulanan(token: string, bulan: unknown) {
   try {
     const rows = await sql`delete from retur_bulan where tahun = ${TAHUN_AKTIF} and bulan = ${b} returning id`;
     if (rows.length === 0) return { sukses: false, pesan: `Data retur bulan ${b} tidak ditemukan.` };
+    // Laporan retur bulan itu TIDAK ikut terhapus (tabel lapor_retur tidak punya foreign key ke retur_bulan).
     console.log(`returBulanan.hapus: ${b} ${TAHUN_AKTIF} oleh ${akses.sesi.username}`);
     return { sukses: true, pesan: `Data retur bulan ${b} dihapus.` };
   } catch (e) {

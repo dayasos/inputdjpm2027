@@ -18,6 +18,7 @@
   var urutan = 0;       // nomor permintaan: jawaban yang basi (bulan/berkas sudah diganti) diabaikan
   var urutanDaftar = 0; // idem untuk daftar tersimpan (bisa diminta ulang sebelum jawaban lama tiba)
   var urutanCadangan = 0; // supaya pengambilan data untuk cadangan tidak digabung dengan permintaan lama
+  var generasi = 0;     // naik saat layar dikosongkan (keluar/ganti akun): pekerjaan lama tidak boleh mengunduh, memberi pesan, atau menggambar lagi
   var DIGIT_REKENING = 14; // semua rekening penerima 2027 14 digit; panjang lain hanya diperingatkan
 
   // ---------------------------------------------------------------- pembantu
@@ -197,6 +198,7 @@
 
   // ---------------------------------------------------------------- layar
   function bangun(wadah) {
+    el.wadah = wadah;
     var kartu = buat('div', 'bg-slate-50 border border-slate-200 rounded-xl p-4 mb-6');
     kartu.appendChild(buat('h3', 'text-sm font-bold text-slate-700 uppercase tracking-wide mb-3', 'Olah Berkas Retur dari Bank'));
     var grid = buat('div', 'grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end');
@@ -365,9 +367,14 @@
     el.hasil.appendChild(bungkus);
   }
 
-  function tanyaTimpa(bulan, jumlah, bulanDiBerkas) {
+  // Laporan dari tab Lapor Retur disimpan terpisah (ditautkan lewat bulan + NIK), jadi tidak ikut terhapus saat Data Retur diganti/dihapus.
+  function catatanLaporan(n) {
+    return n > 0 ? ' Bulan ini sudah punya ' + n + ' laporan retur; laporan tetap tersimpan.' : '';
+  }
+
+  function tanyaTimpa(bulan, sudahAda, bulanDiBerkas) {
     var beda = bulanDiBerkas && bulanDiBerkas !== bulan ? ' Perhatian: berkas ini tertulis bulan ' + bulanDiBerkas + '.' : '';
-    return konfirmasiAksi({ judul: 'Ganti Data Retur ' + bulan + '?', pesan: 'Data retur bulan ' + bulan + ' sudah ada (' + jumlah + ' baris) dan akan diganti seluruhnya dengan berkas ini.' + beda, tipe: 'warning', teksKonfirmasi: 'Ganti' });
+    return konfirmasiAksi({ judul: 'Ganti Data Retur ' + bulan + '?', pesan: 'Data retur bulan ' + bulan + ' sudah ada (' + sudahAda.jumlah + ' baris) dan akan diganti seluruhnya dengan berkas ini.' + beda + catatanLaporan(sudahAda.laporan), tipe: 'warning', teksKonfirmasi: 'Ganti' });
   }
 
   function simpan() {
@@ -376,34 +383,36 @@
     var nomor = urutan;
     var tanya = Promise.resolve(true);
     var timpa = false;
-    if (p.sudahAda) { timpa = true; tanya = tanyaTimpa(p.bulan, p.sudahAda.jumlah, p.bulanDiBerkas); }
+    if (p.sudahAda) { timpa = true; tanya = tanyaTimpa(p.bulan, p.sudahAda, p.bulanDiBerkas); }
     else if (p.bulanDiBerkas && p.bulanDiBerkas !== p.bulan) {
       tanya = konfirmasiAksi({ judul: 'Bulan berbeda', pesan: 'Berkas tertulis bulan ' + p.bulanDiBerkas + '. Tetap simpan sebagai ' + p.bulan + '?', tipe: 'warning', teksKonfirmasi: 'Tetap simpan' });
     }
     var btn = el.simpan;
+    var gen = generasi;
     var kirim = function (t) {
       setTombolMemuat(btn, 'Menyimpan...');
       return server('simpanReturBulanan', [p.bulan, p.namaBerkas, p.daftar, t]);
     };
     tanya.then(function (ya) {
-      if (!ya || nomor !== urutan) return null;
+      if (!ya || nomor !== urutan || gen !== generasi) return null;
       return kirim(timpa).then(function (res) {
         if (!res || !res.perluKonfirmasi) return res;
         // Bulan itu baru saja terisi sejak pratinjau: tanyakan dulu.
         pulihkanTombol(btn);
         if (nomor !== urutan) return { sukses: false, pesan: 'Belum disimpan: bulan atau berkas sudah diganti.' };
-        return tanyaTimpa(p.bulan, res.sudahAda.jumlah, p.bulanDiBerkas).then(function (lagi) { return lagi ? kirim(true) : null; });
+        return tanyaTimpa(p.bulan, res.sudahAda, p.bulanDiBerkas).then(function (lagi) { return lagi ? kirim(true) : null; });
       });
     }).then(function (res) {
       pulihkanTombol(btn);
-      if (!res) return;
+      // Sudah keluar akun saat penyimpanan selesai: data tetap tersimpan di server; cadangan bisa diulang lewat tombol "Cadangkan ke Drive".
+      if (!res || gen !== generasi) return;
       if (!res.sukses) { toast(res.pesan || 'Gagal menyimpan data retur.', 'gagal'); return; }
       toast(res.pesan, 'sukses');
       cadangkan(p.bulan); // berjalan di belakang; gagal tidak membatalkan data yang sudah tersimpan
       // Kosongkan formulir hanya bila belum diisi berkas/bulan lain selama penyimpanan berjalan.
       if (nomor === urutan) { el.berkas.value = ''; el.bulan.value = ''; pratinjau = null; urutan++; kosongkanHasil(); }
       muatDaftar();
-    }).catch(function (e) { pulihkanTombol(btn); toastGalat(e); muatDaftar(); });
+    }).catch(function (e) { pulihkanTombol(btn); if (gen !== generasi) return; toastGalat(e); muatDaftar(); });
   }
 
   // ---------------------------------------------------------------- cadangan ke Drive
@@ -415,19 +424,24 @@
   /** Isi cadangan diambil ulang dari server supaya persis sama dengan yang tersimpan. */
   function cadangkan(bulan, btn) {
     var gagal = function (pesan) { toast('Cadangan Drive bulan ' + bulan + ' GAGAL: ' + pesan + ' Data tetap tersimpan; ulangi lewat tombol "Cadangkan ke Drive".', 'gagal'); };
+    var gen = generasi;
     if (btn) setTombolMemuat(btn, 'Mencadangkan...');
     return server('ambilReturBulanan', [bulan, ++urutanCadangan]).then(function (res) {
+      if (gen !== generasi) return null;
       if (!res || !res.sukses) return res;
       return susunExcel(res.bulan, res.baris).then(function (isi) { return server('cadangkanReturBulanan', [bulan, keBase64(isi)]); });
     }).then(function (res) {
+      if (gen !== generasi) return;
       if (res && res.sukses) toast(res.pesan, 'sukses'); else gagal((res && res.pesan) || 'tidak ada jawaban.');
     }).catch(function (e) {
+      if (gen !== generasi) return;
       gagal(String((e && e.message) || e));
     }).then(function () { if (btn) pulihkanTombol(btn); });
   }
 
   // ---------------------------------------------------------------- data tersimpan
   function muatDaftar() {
+    if (!el.daftar) return;   // layar sudah dikosongkan
     var nomor = ++urutanDaftar;
     el.daftar.textContent = '';
     el.daftar.appendChild(buat('p', 'text-xs text-slate-500', 'Memuat...'));
@@ -470,43 +484,60 @@
     });
   }
 
-  function unduhExcel(bulan, baris) {
-    return susunExcel(bulan, baris).then(function (isi) { simpanBerkas(isi, 'Data_Retur_' + bulan + '_' + TAHUN + '.xlsx'); });
+  function unduhExcel(bulan, baris, gen) {
+    return susunExcel(bulan, baris).then(function (isi) {
+      if (gen !== undefined && gen !== generasi) return;   // sudah keluar akun: jangan mengunduh data bank ke perangkat
+      simpanBerkas(isi, 'Data_Retur_' + bulan + '_' + TAHUN + '.xlsx');
+    });
   }
   function unduhTampilan(btn) {
     if (!tampilan) return;
     setTombolMemuat(btn, 'Menyusun...');
-    unduhExcel(tampilan.bulan, tampilan.baris).then(function () { pulihkanTombol(btn); }, function (e) { pulihkanTombol(btn); toastGalat(e); });
+    var gen = generasi;
+    unduhExcel(tampilan.bulan, tampilan.baris, gen).then(function () { pulihkanTombol(btn); }, function (e) { pulihkanTombol(btn); if (gen === generasi) toastGalat(e); });
   }
   function buka(bulan, btn, langsungUnduh) {
     var nomor = langsungUnduh ? urutan : ++urutan;
     // Proses yang masih berjalan jadi basi dan tidak akan memulihkan tombolnya sendiri.
     if (!langsungUnduh) pulihkanTombol(el.proses);
     setTombolMemuat(btn, 'Memuat...');
+    var gen = generasi;
     server('ambilReturBulanan', [bulan]).then(function (res) {
+      if (gen !== generasi) return null;
       if (!res || !res.sukses) { toast((res && res.pesan) || 'Gagal memuat data retur.', 'gagal'); return null; }
-      if (langsungUnduh) return unduhExcel(res.bulan, res.baris);
+      if (langsungUnduh) return unduhExcel(res.bulan, res.baris, gen);
       if (nomor !== urutan) return null;
       pratinjau = null;
       tampilkanHasil(res.bulan, res.baris, 'Data tersimpan', [], false);
       el.hasil.scrollIntoView({ block: 'start', behavior: 'smooth' });
       return null;
-    }).then(function () { pulihkanTombol(btn); }).catch(function (e) { pulihkanTombol(btn); toastGalat(e); });
+    }).then(function () { pulihkanTombol(btn); }).catch(function (e) { pulihkanTombol(btn); if (gen === generasi) toastGalat(e); });
   }
   function hapusBulan(d, btn) {
-    konfirmasiAksi({ judul: 'Hapus Data Retur ' + d.bulan + '?', pesan: d.jumlah + ' baris data retur bulan ' + d.bulan + ' akan dihapus. Tindakan ini tidak bisa dibatalkan. Berkas cadangannya di Drive tidak ikut dihapus.', tipe: 'danger', teksKonfirmasi: 'Hapus' }).then(function (ya) {
-      if (!ya) return null;
+    var gen = generasi;
+    konfirmasiAksi({ judul: 'Hapus Data Retur ' + d.bulan + '?', pesan: d.jumlah + ' baris data retur bulan ' + d.bulan + ' akan dihapus. Tindakan ini tidak bisa dibatalkan. Berkas cadangannya di Drive tidak ikut dihapus.' + catatanLaporan(d.laporan), tipe: 'danger', teksKonfirmasi: 'Hapus' }).then(function (ya) {
+      if (!ya || gen !== generasi) return null;   // sudah Keluar/ganti akun selama dialog terbuka
       setTombolMemuat(btn, 'Menghapus...');
       return server('hapusReturBulanan', [d.bulan]).then(function (res) {
         pulihkanTombol(btn);
+        if (gen !== generasi) return;
         toast((res && res.pesan) || 'Gagal menghapus.', res && res.sukses ? 'sukses' : 'gagal');
         if (tampilan && tampilan.bulan === d.bulan) { pratinjau = null; urutan++; kosongkanHasil(); pulihkanTombol(el.proses); }
         muatDaftar();
       });
-    }).catch(function (e) { pulihkanTombol(btn); toastGalat(e); muatDaftar(); });
+    }).catch(function (e) { pulihkanTombol(btn); if (gen !== generasi) return; toastGalat(e); muatDaftar(); });
+  }
+
+  /** Kosongkan layar dan data (dipanggil saat keluar/ganti akun; tombol Keluar tidak memuat ulang halaman): isi berkas bank tidak boleh tersisa. */
+  function kosongkan() {
+    generasi++; urutan++; urutanDaftar++; urutanCadangan++;
+    pratinjau = null; tampilan = null;
+    if (el.wadah) el.wadah.textContent = '';
+    el = {};
   }
 
   global.djpmReturBulanan = {
+    kosongkan: kosongkan,
     /** Dipanggil tiap sub-halaman Retur dibuka: bangun sekali, segarkan daftar tersimpan. */
     buka: function (wadah) {
       if (!el.daftar) bangun(wadah);

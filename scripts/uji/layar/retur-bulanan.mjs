@@ -22,6 +22,7 @@ const CORS = [{ name: "Access-Control-Allow-Origin", value: "*" }, { name: "Acce
 const calon = (id, rek, nama, alamat) => ({ id, nomorRekening: rek, nama, namaRekening: nama, nik: "1271000000000" + String(id).padStart(3, "0"), jenisKelamin: "PEREMPUAN", alamat, layanan: "BILAL JENAZAH", kecamatan: "MEDAN SELAYANG", kelurahan: "ASAM KUMBANG", noKontak: "081200000000" });
 const MASTER = [calon(1, "99900000000001", "WARGA DUA", "JL. SATU <b>x</b>"), calon(2, "99900000000002", "WARGA TIGA", "=HYPERLINK(\"x\")"), calon(3, "00123456789012", "WARGA LIMA", "JL. TIGA")];
 const simpanan = new Map();
+const laporanBulan = new Map(); // bulan -> jumlah laporan Lapor Retur aktif (server asli menghitungnya dari tabel lapor_retur)
 let gagalDrive = false;
 let paksaKonfirmasi = false, tundaPratinjau = 0, gagalDaftar = false, gagalAmbil = false;
 const lambat = new Map(); // aksi -> jeda (ms) sekali pakai; jawabannya sudah disusun SEBELUM jeda (jadi basi)
@@ -31,20 +32,20 @@ function jawab(a, args) {
   if (!/ReturBulanan$/.test(a)) return { sukses: true };
   panggilan.push({ a, args });
   const [, bulan, x, y, timpa] = args;
-  const sudahAda = () => simpanan.has(bulan) ? { jumlah: simpanan.get(bulan).baris.length } : null;
+  const sudahAda = () => simpanan.has(bulan) ? { jumlah: simpanan.get(bulan).baris.length, laporan: laporanBulan.get(bulan) || 0 } : null;
   if (a === "pratinjauReturBulanan") {
     const m = periksaMasukan(x); if (m.pesan) return { sukses: false, pesan: m.pesan };
     const baris = cocokkan(m.daftar, MASTER);
     return { sukses: true, tahun: 2027, bulan, baris, ringkasan: ringkasan(baris), sudahAda: sudahAda() };
   }
   if (a === "simpanReturBulanan") {
-    if ((simpanan.has(bulan) || paksaKonfirmasi) && timpa !== true) { return { sukses: false, perluKonfirmasi: true, sudahAda: { jumlah: 9 }, pesan: "sudah ada" }; }
+    if ((simpanan.has(bulan) || paksaKonfirmasi) && timpa !== true) { return { sukses: false, perluKonfirmasi: true, sudahAda: { jumlah: 9, laporan: laporanBulan.get(bulan) || 0 }, pesan: "sudah ada" }; }
     simpanan.set(bulan, { namaBerkas: x, baris: cocokkan(periksaMasukan(y).daftar, MASTER) });
     return { sukses: true, bulan, pesan: "Data retur bulan " + bulan + " tersimpan (" + y.length + " baris)." };
   }
   if (a === "daftarReturBulanan") {
     if (gagalDaftar) return { sukses: false, pesan: "galat uji daftar" };
-    return { sukses: true, tahun: 2027, daftar: [...simpanan].map(([b, v]) => { const r = ringkasan(v.baris); return { bulan: b, jumlah: r.jumlah, cocok: r.cocok, namaBerbeda: r.namaBerbeda, tidakDitemukan: r.tidakDitemukan, namaBerkas: v.namaBerkas, dibuatOleh: "petugas", dibuatAt: "2026-12-21T15:00:00Z" }; }) };
+    return { sukses: true, tahun: 2027, daftar: [...simpanan].map(([b, v]) => { const r = ringkasan(v.baris); return { bulan: b, jumlah: r.jumlah, cocok: r.cocok, namaBerbeda: r.namaBerbeda, tidakDitemukan: r.tidakDitemukan, namaBerkas: v.namaBerkas, dibuatOleh: "petugas", dibuatAt: "2026-12-21T15:00:00Z", laporan: laporanBulan.get(b) || 0 }; }) };
   }
   if (a === "ambilReturBulanan") return simpanan.has(bulan) && !gagalAmbil ? { sukses: true, tahun: 2027, bulan, baris: simpanan.get(bulan).baris } : { sukses: false, pesan: "belum ada" };
   if (a === "cadangkanReturBulanan") return gagalDrive ? { sukses: false, pesan: "galat uji drive" } : { sukses: true, pesan: "Cadangan " + bulan + " tersimpan di Drive." };
@@ -185,6 +186,7 @@ try {
   cek("Bulan sudah ada: peringatan akan diganti", /sudah ada \(5 baris\)/.test(await teks("#retur-hasil")));
   await klik("#retur-simpan"); await tidur(500);
   cek("Timpa: minta konfirmasi dulu", await dialogTampil() && /akan diganti/.test(await teks("#modal-konfirm-pesan")));
+  cek("  bulan tanpa laporan retur: konfirmasi tidak menyebut laporan", !/laporan retur/.test(await teks("#modal-konfirm-pesan")), await teks("#modal-konfirm-pesan"));
   await klik("#modal-konfirm-btn-batal"); await tidur(600);
   cek("  Batal: data lama utuh", simpanan.get("FEBRUARI").baris.length === 5);
   await klik("#retur-simpan"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1200);
@@ -192,9 +194,11 @@ try {
 
   // ---- server baru tahu bulan sudah terisi saat menyimpan
   paksaKonfirmasi = true;
+  laporanBulan.set("MEI", 2);
   await pilihBulan("MEI"); await pilihBerkas({ a1: "MEI", baris: BERKAS }); await proses();
   await klik("#retur-simpan"); await tidur(900);
   cek("Bulan terisi oleh sesi lain: konfirmasi muncul sesudah server menjawab", await dialogTampil());
+  cek("  konfirmasi menyebut laporan retur yang tetap tersimpan", /sudah punya 2 laporan retur; laporan tetap tersimpan/.test(await teks("#modal-konfirm-pesan")), await teks("#modal-konfirm-pesan"));
   await klik("#modal-konfirm-btn-ya"); await tidur(1200);
   cek("  setuju: dikirim ulang dengan timpa=true dan tersimpan", simpanan.has("MEI"));
   paksaKonfirmasi = false;
@@ -215,6 +219,7 @@ try {
 
   await klikTombolTeks("#retur-daftar tbody tr:nth-child(2)", "Hapus"); await tidur(500);
   cek("Hapus: minta konfirmasi", await dialogTampil() && /tidak bisa dibatalkan/.test(await teks("#modal-konfirm-pesan")));
+  cek("  konfirmasi Hapus menyebut laporan retur yang tetap tersimpan", /sudah punya 2 laporan retur; laporan tetap tersimpan/.test(await teks("#modal-konfirm-pesan")), await teks("#modal-konfirm-pesan"));
   await klik("#modal-konfirm-btn-batal"); await tidur(600);
   cek("  Batal: data tetap", simpanan.has("MEI"));
   await klikTombolTeks("#retur-daftar tbody tr:nth-child(2)", "Hapus"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1200);
@@ -256,7 +261,9 @@ try {
   await siapkan("JUNI", { a1: "JUNI", baris: BARIS14 }); await klik("#retur-simpan"); await tidur(1200);
   cek("Sesudah simpan: pilihan bulan dikosongkan (berkas berikutnya tidak ikut bulan lama)", await js("document.getElementById('retur-bulan').value === ''"));
 
+  laporanBulan.set("FEBRUARI", 3);
   await siapkan("FEBRUARI", { a1: "MARET", baris: BARIS14 }); await klik("#retur-simpan"); await tidur(500);
+  cek("Konfirmasi ganti menyebut jumlah laporan retur bulan itu", /sudah punya 3 laporan retur; laporan tetap tersimpan/.test(await teks("#modal-konfirm-pesan")), await teks("#modal-konfirm-pesan"));
   cek("Konfirmasi ganti juga menyebut bulan yang tertulis di berkas bila berbeda", /akan diganti/.test(await teks("#modal-konfirm-pesan")) && /MARET/.test(await teks("#modal-konfirm-pesan")), await teks("#modal-konfirm-pesan"));
   await klik("#modal-konfirm-btn-batal"); await tidur(600);
 
@@ -336,6 +343,25 @@ try {
   await pilihBerkas({ baris: BERKAS }); await proses();
   cek("Ponsel 375px: halaman tidak melebar (tabel digulir di dalam kotaknya)", await js("document.documentElement.scrollWidth <= window.innerWidth + 1"), await js("document.documentElement.scrollWidth + ' > ' + window.innerWidth"));
   await foto("djpm_retur_hp.png");
+  await kirim("Emulation.clearDeviceMetricsOverride");
+
+  // ---- Keluar akun (tombol Keluar TIDAK memuat ulang halaman) di tengah penyimpanan: isi berkas bank tidak boleh tersisa di DOM,
+  // dan jawaban/cadangan yang datang sesudahnya tidak memberi pesan ke pengguna berikutnya.
+  await siapkan("OKTOBER", { a1: "OKTOBER", baris: BARIS14 });
+  const cadanganSebelumKeluar = panggilan.filter((p) => p.a === "cadangkanReturBulanan").length;
+  await js("document.getElementById('toast-container').textContent = ''; window.__sesiUji = JSON.stringify(dataPengguna); true");
+  lambat.set("simpanReturBulanan", 1500); await klik("#retur-simpan"); await tidur(300);
+  await js("dataPengguna = { username: '', role: '', kecamatan: '', token: '', userId: '', kelurahanTerkunci: '' }; document.documentElement.classList.remove('is-logged-in', 'role-utama'); true");
+  await tidur(2800);
+  cek("Keluar akun di tengah penyimpanan: isi Import Excel dikosongkan (tak ada nama/rekening di DOM), panel tertutup",
+    await js("(() => { const w = document.getElementById('retur-isi-import'); return !!w && w.childElementCount === 0 && !/WARGA|9990/.test(w.textContent) && !document.getElementById('retur-proses') && document.getElementById('panel-retur-kematian').classList.contains('hidden'); })()"));
+  cek("  penyimpanan yang telanjur terkirim tetap tersimpan di server, tetapi tanpa pesan ke layar dan tanpa cadangan susulan",
+    simpanan.has("OKTOBER") && !/tersimpan|GAGAL/.test(await teks("#toast-container")) && panggilan.filter((p) => p.a === "cadangkanReturBulanan").length === cadanganSebelumKeluar, await teks("#toast-container"));
+  simpanan.delete("OKTOBER");
+  await js("dataPengguna = JSON.parse(window.__sesiUji); document.documentElement.classList.add('is-logged-in', 'role-utama'); true");
+  await tidur(300);
+  await klik("#tab-retur-kematian"); await tidur(1200);
+  cek("Masuk lagi: layar Import Excel dibangun ulang (satu kali) dan daftar tersimpan dimuat", (await js("document.querySelectorAll('#retur-proses').length")) === 1 && await js("!!document.querySelector('#retur-daftar table') && document.getElementById('retur-bulan').value === ''"));
 
   cek("Tidak ada galat JavaScript", galatJs.length === 0, JSON.stringify(galatJs));
 } catch (e) {

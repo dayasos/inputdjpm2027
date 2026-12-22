@@ -686,10 +686,14 @@
   // Untuk SEMUA peran penginput (Kecamatan, setiap layanan Kemenag, MUI; bukan UTAMA/VERIFIKATOR), di samping daftar per peran di atas.
   // Banner berjalan informasi penutupan input (permintaan user 2026-12-01).
   var SKRIP_PETUGAS = ['/js/app-banner-tutup-input.js'];
+  // Lapor Retur (Retur & Kematian): Kecamatan dan Kemenag saja. MUI (melapor lewat akun Kecamatan wilayahnya) dan VERIFIKATOR tidak.
+  // UTAMA sudah memuat app-retur-kematian.js lewat SKRIP_PER_PERAN. Aturan sebenarnya ditegakkan server (domains/laporRetur.ts).
+  var SKRIP_LAPOR_RETUR = ['/js/app-retur-kematian.js'];
   var skripAdminDimuat = {};
   function muatSkripAdmin() {
     var daftarSkrip = Object.prototype.hasOwnProperty.call(SKRIP_PER_PERAN, role()) ? SKRIP_PER_PERAN[role()] : null;
     if (peranTerbatas()) daftarSkrip = (daftarSkrip || []).concat(SKRIP_PETUGAS);
+    if (peranTerbatas() && role() !== 'MUI') daftarSkrip = (daftarSkrip || []).concat(SKRIP_LAPOR_RETUR);
     if (!daftarSkrip || typeof dataPengguna === 'undefined' || !dataPengguna.token) return;
     daftarSkrip.forEach(function (url) {
       if (skripAdminDimuat[url]) return;

@@ -435,7 +435,8 @@ const AKSI_BACA_AMAN_DIRETRY = new Set([
   'pulihkanSesi',
   'ambilStatusPeriode', // alias statusInputKecKem TANPA cache: jam server selalu segar
   'ambilDetailBatchPembayaran',
-  'pratinjauReturBulanan', 'daftarReturBulanan', 'ambilReturBulanan', // Retur & Kematian > Import Excel: SELECT murni (domains/returBulanan.ts)
+  'pratinjauReturBulanan', 'daftarReturBulanan', 'ambilReturBulanan',
+  'getKonteksLaporRetur', 'daftarReturWilayahSaya', 'periksaNikLaporRetur', 'daftarLaporReturSaya', // Retur & Kematian > Lapor Retur: SELECT murni (domains/laporRetur.ts); simpan/batalkan TIDAK diulang otomatis // Retur & Kematian > Import Excel: SELECT murni (domains/returBulanan.ts)
   'getDaftarBerkasTidakLengkapUntukWA',
   'getAgregatVerifikasi', // agregat hasil kerja verifikator: SELECT murni, tanpa cache SWR (domains/agregatVerifikasi.ts)
   'getRingkasanVerifikasiSaya', // badge verifikator: SELECT murni (domains/verifikasi.ts)

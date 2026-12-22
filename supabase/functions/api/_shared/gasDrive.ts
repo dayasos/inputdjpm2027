@@ -11,6 +11,10 @@ export interface HasilGasDrive {
   sukses: boolean;
   pesan?: string;
   sudahTiada?: boolean;
+  // Lapor Retur (simpanBerkasLaporRetur / buangBerkasLaporRetur)
+  folderId?: string;
+  link?: Record<string, string>;
+  jumlah?: number;
 }
 
 // GAS normalnya menjawab dalam 5-8 dtk. Dijaga pendek supaya satu permintaan (dengan 2 percobaan,
@@ -18,7 +22,7 @@ export interface HasilGasDrive {
 const TIMEOUT_MS = 20_000;
 const MAKS_PERCOBAAN = 2;
 // Pesan GAS yang bersifat permanen: mengulang tidak akan mengubah hasilnya.
-const PERMANEN = /ditolak|tidak valid|konfigurasi|bukan tautan|bukan folder|bukan berkas/i;
+const PERMANEN = /ditolak|tidak valid|konfigurasi|bukan tautan|bukan folder|bukan berkas|terbuka untuk siapa saja/i;
 
 function tidur(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
@@ -37,7 +41,16 @@ export function panggilGasCadangan(konteks: { namaBerkas: string; dataBase64: st
   return panggilGas("GAS_CADANGAN_URL", "GAS_CADANGAN_SECRET", "simpanCadanganRetur", konteks);
 }
 
-async function panggilGas(envUrl: string, envSecret: string, aksi: string, konteks: Record<string, unknown>): Promise<HasilGasDrive> {
+// Berkas Lapor Retur (KTP + buku rekening) ke folder Drive PRIVAT lewat proyek Apps Script yang sama dengan cadangan retur
+// (gas/cadangan-retur/Kode.gs). Dua berkas ±2 MB butuh waktu lebih lama dari aksi hapus: batas waktu 25 dtk, tetap < 58 dtk klien (2 percobaan).
+export function panggilGasLaporRetur(
+  aksi: "simpanBerkasLaporRetur" | "buangBerkasLaporRetur",
+  konteks: Record<string, unknown>,
+): Promise<HasilGasDrive> {
+  return panggilGas("GAS_CADANGAN_URL", "GAS_CADANGAN_SECRET", aksi, konteks, 25_000);
+}
+
+async function panggilGas(envUrl: string, envSecret: string, aksi: string, konteks: Record<string, unknown>, timeoutMs: number = TIMEOUT_MS): Promise<HasilGasDrive> {
   const url = (Deno.env.get(envUrl) || "").trim();
   const secret = (Deno.env.get(envSecret) || "").trim();
   if (!url || !secret) {
@@ -54,7 +67,7 @@ async function panggilGas(envUrl: string, envSecret: string, aksi: string, konte
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify({ action: aksi, args: [secret, konteks] }),
         redirect: "follow",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       const teks = await res.text();
       let json: { result?: HasilGasDrive; sukses?: boolean; pesan?: string } | null = null;

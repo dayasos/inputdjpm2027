@@ -1,4 +1,4 @@
-// Tab baru "Retur & Kematian" (khusus Admin Utama; server TIRUAN). Rencana: plans/plan-retur-kematian-baru.md.
+// Tab baru "Retur & Kematian" (Admin Utama + Kecamatan/Kemenag untuk Lapor Retur; MUI/Verifikator tidak; server TIRUAN). Rencana: plans/plan-retur-kematian-baru.md.
 // Uji MANUAL di Chrome sungguhan (BUKAN bagian dari "npm run uji:*").
 // Jalankan:  node scripts/uji/layar/retur-kematian.mjs
 // Syarat: Chrome terpasang (atau CHROME_PATH), dan server lokal berjalan:  npx vite --port 3123 --strictPort
@@ -21,6 +21,9 @@ const CORS = [{ name: "Access-Control-Allow-Origin", value: "*" }, { name: "Acce
 function jawab(a) {
   if (a === "pulihkanSesi") return { sukses: true, token: "TOKEN-UJI", username: "petugas", role: peran, kecamatan: "", userId: "", profileBelumDiisi: false, profil: { namaLengkap: "UJI", nomorHp: "0800", jabatan: "Uji" } };
   if (a === "daftarReturBulanan") return { sukses: true, daftar: [] };
+  if (a === "getKonteksLaporRetur") return { sukses: true, bulan: [{ bulan: "MARET", cocok: 1 }], jenisPerbaikan: [{ kode: "REKENING SALAH", rekeningBaru: true }, { kode: "DORMAN ATAU AKTIVASI REKENING", rekeningBaru: false }], profil: { nama: "PETUGAS UJI", jabatan: "Staf", noHp: "0800" } };
+  if (a === "daftarReturWilayahSaya") return { sukses: true, baris: [], ringkasan: { jumlah: 0, sudahDilaporkan: 0 } };
+  if (a === "daftarLaporReturSaya") return { sukses: true, daftar: [] };
   if (a === "getMasterLayanan") return { kecamatan: ["IMAM MASJID"], kemenag: ["GURU MAGHRIB MENGAJI"] };
   return { sukses: true };
 }
@@ -106,10 +109,15 @@ try {
   }
   await js("document.getElementById('tab-retur-kematian').click(); true");
   cek("Dibuka lagi sesudah dipakai pindah-pindah: tampil sendirian", await tampil("panel-retur-kematian") && !(await tampil("panel-tools")) && !(await tampil("panel-rekap")) && !(await tampil("panel-input")) && !(await tampil("panel-kelola-data")) && !(await tampil("panel-kelola-user")) && !(await tampil("panel-kelola-ibadah")));
-  await js("document.documentElement.classList.remove('role-utama'); true");
+  cek("  Admin Utama: tab 'Import Excel' dan 'Lapor Retur' sama-sama terlihat; Import Excel yang aktif", await tampil("retur-tab-import") && await tampil("retur-tab-lapor") && await js("document.getElementById('retur-tab-import').getAttribute('aria-pressed') === 'true'"));
+  await js("document.getElementById('retur-tab-lapor').click(); true");
+  await tungguSampai("!!document.getElementById('lapor-bulan') && document.getElementById('lapor-bulan').options.length > 0", "layar Lapor Retur dimuat (Admin Utama)");
+  cek("  Admin Utama: klik tab Lapor Retur memuat layarnya (pilih bulan, cari NIK)", await tampil("lapor-bulan") && await tampil("lapor-nik") && !(await tampil("retur-proses")) && aksi.includes("getKonteksLaporRetur"), JSON.stringify(aksi));
+  await js("document.getElementById('retur-tab-import').click(); true");
+  await js("document.documentElement.classList.remove('is-logged-in', 'role-utama'); true");
   await tidur(300);
-  cek("Keluar/ganti akun (kelas role-utama dicabut): tombol dan panel tidak terlihat", !(await tampil("tab-retur-kematian")) && !(await tampil("panel-retur-kematian")));
-  await js("document.documentElement.classList.add('role-utama'); true");
+  cek("Keluar akun (is-logged-in dan role-utama dicabut): tombol dan panel tidak terlihat", !(await tampil("tab-retur-kematian")) && !(await tampil("panel-retur-kematian")));
+  await js("document.documentElement.classList.add('is-logged-in', 'role-utama'); true");
 
   await js("document.getElementById('tab-retur-kematian').click(); true");
   await kirim("Emulation.setDeviceMetricsOverride", { width: 375, height: 800, deviceScaleFactor: 1, mobile: true });
@@ -118,11 +126,20 @@ try {
   await foto("djpm_retur_kematian_hp.png");
   await kirim("Emulation.clearDeviceMetricsOverride");
 
-  for (const p of ["KECAMATAN", "MUI"]) {
+  for (const p of ["KECAMATAN", "GURU MAGHRIB MENGAJI"]) {
+    aksi.length = 0;
+    await masuk(p);
+    cek(`Peran ${p}: tombol Retur & Kematian terlihat (kelas utama-show dicabut), panel dibuat`, await tampil("tab-retur-kematian") && await js("!!document.getElementById('panel-retur-kematian')"));
+    await js("document.getElementById('tab-retur-kematian').click(); true");
+    await tungguSampai("!!document.getElementById('lapor-bulan')", "layar Lapor Retur dimuat (" + p + ")");
+    cek(`Peran ${p}: panel tampil di tab Lapor Retur; tab Import Excel TIDAK ada; layar Import tidak dimuat`, await tampil("panel-retur-kematian") && await tampil("retur-tab-lapor") && !(await tampil("retur-tab-import")) && !(await js("!!document.getElementById('retur-proses')")) && await js("document.getElementById('retur-tab-lapor').getAttribute('aria-pressed') === 'true'"), JSON.stringify(aksi));
+    cek(`Peran ${p}: tidak ada permintaan Import Excel / SSO`, !aksi.includes("daftarReturBulanan") && !aksi.includes("buatTokenSSORetur"), JSON.stringify(aksi));
+  }
+  for (const p of ["MUI", "VERIFIKATOR"]) {
     await masuk(p);
     cek(`Peran ${p}: tombol tidak terlihat, modul tidak dimuat (panel tidak ada)`, !(await tampil("tab-retur-kematian")) && await js("!document.getElementById('panel-retur-kematian')"));
     await js("document.getElementById('tab-retur-kematian').click(); true");
-    cek(`Peran ${p}: klik paksa tidak membuka apa pun dan tidak meminta SSO`, await js("!document.getElementById('panel-retur-kematian')") && !aksi.includes("buatTokenSSORetur"));
+    cek(`Peran ${p}: klik paksa tidak membuka apa pun dan tidak meminta SSO`, await js("!document.getElementById('panel-retur-kematian') && !window.djpmLaporRetur") && !aksi.includes("buatTokenSSORetur"));
   }
 
   cek("Tidak ada galat JavaScript", galatJs.length === 0, JSON.stringify(galatJs));

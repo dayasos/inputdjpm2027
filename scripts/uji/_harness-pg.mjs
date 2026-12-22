@@ -32,7 +32,7 @@ const STUB_MODUL = {
   "setelan.ts": "export const periksaIzinInput = async () => (globalThis.__ujiIzin || { izin: true });",
   "validasi.ts": "export const cekKuotaTersedia = async () => ({ tersedia: true });",
   "master.ts": "export const getMasterLayanan = async () => ({ kecamatan: ['IMAM MASJID', 'PENGURUS GEREJA', 'BILAL JENAZAH'], kemenag: ['GURU MAGHRIB MENGAJI', 'GURU SEKOLAH MINGGU'] });",
-  "gasDrive.ts": "export const panggilGasAdmin = async () => ({}); export const panggilGasCadangan = async (k) => (globalThis.__ujiGas ? globalThis.__ujiGas(k) : {});",
+  "gasDrive.ts": "export const panggilGasAdmin = async () => ({}); export const panggilGasCadangan = async (k) => (globalThis.__ujiGas ? globalThis.__ujiGas(k) : {}); export const panggilGasLaporRetur = async (a, k) => (globalThis.__ujiGasLapor ? globalThis.__ujiGasLapor(a, k) : { sukses: true });",
   "storage.ts": "export const hapusObjekStorage = async () => {}; export const pathStorageDariUrl = () => null;",
   "sesi.ts": `export async function wajibSesi(token) {
     const s = (globalThis.__ujiSesi || {})[token];

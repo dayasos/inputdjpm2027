@@ -273,7 +273,8 @@ try {
   cek("GMM (regresi): TIDAK ada panel verifikasi dan tidak ada tombol status", k.judulPanel === null && k.tombol.length === 0, JSON.stringify(k));
   cek("GMM (regresi): tab Input tetap terlihat; modul verifikator tidak dimuat", (await tampil("tab-input")) === "tampil" && !skripDimuat.some((u) => /app-verifikator\.js/.test(u)));
 
-  // ============================ Retur & Kematian (kode baru: khusus Admin Utama)
+  // ============================ Retur & Kematian (Admin Utama, Kecamatan, Kemenag; Verifikator TIDAK; GMM di atas boleh memuatnya)
+  await masuk("VERIFIKATOR");
   cek("RETUR: modul Retur & Kematian tidak dimuat untuk verifikator, panelnya tidak ada", !skripDimuat.some((u) => /app-retur-kematian\.js/.test(u)) && (await js("!document.getElementById('panel-retur-kematian')")));
 
   cek("Tidak ada galat JavaScript selama pengujian", galatJs.length === 0, galatJs.slice(0, 3).join(" | "));

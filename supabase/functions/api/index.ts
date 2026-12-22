@@ -59,6 +59,8 @@ import {
 } from "./domains/pembayaran.ts";
 // Data retur bulanan (Tools > Retur): semua khusus Admin Utama, dicek di domains/returBulanan.ts
 import { ambilReturBulanan, cadangkanReturBulanan, daftarReturBulanan, hapusReturBulanan, pratinjauReturBulanan, simpanReturBulanan } from "./domains/returBulanan.ts";
+// Lapor Retur (Retur & Kematian): Admin Utama, Kecamatan, Kemenag (MUI dan Verifikator ditolak di domains/laporRetur.ts + gerbang)
+import { batalkanLaporRetur, daftarLaporReturSaya, daftarReturWilayahSaya, getKonteksLaporRetur, periksaNikLaporRetur, simpanLaporRetur } from "./domains/laporRetur.ts";
 import { ambilDataTahunHakAkses, ambilRiwayatEdit, ambilTahunTersedia } from "./domains/riwayat.ts";
 import { getDashboardProgresVerifikasi } from "./domains/dashboard.ts";
 import { getAgregatVerifikasi, unduhRekapLemburVerifikasi } from "./domains/agregatVerifikasi.ts";
@@ -259,6 +261,12 @@ const ALLOWED: Record<string, Handler> = {
   cadangkanReturBulanan,
   ambilReturBulanan,
   hapusReturBulanan,
+  getKonteksLaporRetur,
+  daftarReturWilayahSaya,
+  periksaNikLaporRetur,
+  simpanLaporRetur,
+  daftarLaporReturSaya,
+  batalkanLaporRetur,
   buatBatchPembayaran,
   ambilDaftarBatchPembayaran,
   ambilDataExcelBatch,
