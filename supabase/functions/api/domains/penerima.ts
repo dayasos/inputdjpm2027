@@ -1095,6 +1095,12 @@ export async function editDataPenerimaInti(
       alamatTugasBaruEdit !== rapikanTeks(rowLama.alamat_tugas);
     const layananSheet = (rowLama.layanan || "").toString().trim().toUpperCase();
 
+    // Format NIK (16 digit angka) dan nomor rekening (14 digit angka) sama dengan formulir input dan Kelola Data. Hanya nilai yang BERUBAH
+    // diperiksa, supaya data lama yang bentuknya salah tidak menghalangi edit kolom lain (dan tetap bisa diperbaiki lewat edit ini).
+    // Celah ini nyata: NIK diubah menjadi 17 digit lewat Edit (2026-11-16) dan lolos verifikasi.
+    if (nikBerubah && !/^\d{16}$/.test(nikBaruEdit)) return { sukses: false, pesan: "GAGAL: NIK harus 16 digit angka." };
+    if (rekBerubah && !/^\d{14}$/.test(rekBaruEdit)) return { sukses: false, pesan: "GAGAL: Nomor rekening harus 14 digit angka." };
+
     if (nikBerubah) {
       const cekNik = await sql`
         select id, nama, layanan, kecamatan from penerima

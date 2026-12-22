@@ -2291,7 +2291,7 @@ function toolsModulPembayaran(jalankan) {
   s.id = 'skrip-pembayaran-excel';
   s.onerror = function () { s.remove(); tampilkanToast('Modul pembayaran gagal dimuat. Periksa koneksi, lalu coba lagi.', 'gagal', { durasi: 6000 }); };
   s.onload = function () { if (window.DJPMPembayaranExcel) jalankan(window.DJPMPembayaranExcel); else s.onerror(); };
-  s.src = '/js/app-pembayaran-excel.js?v=20271229';
+  s.src = '/js/app-pembayaran-excel.js?v=20271230';
   document.head.appendChild(s);
 }
 window.toolsDownloadBatch = function (batchId) { toolsModulPembayaran(function (M) { M.unduh(dataPengguna.token, batchId); }); };
@@ -2508,11 +2508,11 @@ function halamanBerikutnya() {
   // supabase/functions/api/_shared/config.ts; server yang menetapkan, nilai ini hanya untuk tampilan).
   const BATAS_PERBAIKAN_SERAGAM = "2026-12-20";
   const KOLOM_TEKS = {
-    1: { label: "Nama Lengkap", type: "text", maks: 100 }, 2: { label: "NIK", type: "text" },
+    1: { label: "Nama Lengkap", type: "text", maks: 100 }, 2: { label: "NIK", type: "text", maks: 16 },
     3: { label: "Jenis Kelamin", type: "select", opsi: ["LAKI-LAKI", "PEREMPUAN"] },
     4: { label: "Tempat Lahir", type: "text", maks: 100 }, 5: { label: "Tanggal Lahir", type: "text", hint: "Format: DD-MM-YYYY" },
     6: { label: "Alamat Domisili", type: "text", maks: 100 }, 11: { label: "Kelurahan", type: "text", maks: 100 },
-    12: { label: "Nama Rekening", type: "text", maks: 100 }, 13: { label: "Nomor Rekening", type: "text" },
+    12: { label: "Nama Rekening", type: "text", maks: 100 }, 13: { label: "Nomor Rekening", type: "text", maks: 14 },
     14: { label: "Kantor Cabang", type: "text", maks: 100 }, 15: { label: "No. Kontak", type: "text", hint: "Diawali 08" },
     16: { label: "Status BPJS TK", type: "select", opsi: ["YA", "TIDAK"] },
     31: { label: "Koordinat Lokasi", type: "text" }, // hanya layanan Guru (kolomnya dibuat koordinat-lokasi.js)
@@ -3159,6 +3159,7 @@ function halamanBerikutnya() {
       const ct = periksaTglLahirLayar(teks[5]);
       if (!ct.ok) { tampilkanToast(ct.pesan, "gagal", { durasi: 6000 }); const e5 = document.getElementById('edit-5'); if (e5) e5.focus(); return; }
     }
+    const gf = [['2', /^\d{16}$/, 'NIK harus 16 digit angka.'], ['13', /^\d{14}$/, 'Nomor rekening harus 14 digit angka.']].find(function (r) { return teks[r[0]] !== undefined && !r[1].test(String(teks[r[0]]).trim()); }); if (gf) { tampilkanToast(gf[2], "gagal", { durasi: 6000 }); const ek = document.getElementById('edit-' + gf[0]); if (ek) ek.focus(); return; } // NIK 16 / rekening 14 digit bila DIUBAH (sama dgn server)
     if (teks[9] !== undefined && window.djpmAlamatTugas) {
       const galatAlamat = window.djpmAlamatTugas.galatPengganti(teks[9]);
       if (galatAlamat) { tampilkanToast(galatAlamat, "gagal", { durasi: 7000 }); const e9 = document.getElementById('edit-9'); if (e9) e9.focus(); return; }
