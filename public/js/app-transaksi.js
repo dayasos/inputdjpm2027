@@ -2291,7 +2291,7 @@ function toolsModulPembayaran(jalankan) {
   s.id = 'skrip-pembayaran-excel';
   s.onerror = function () { s.remove(); tampilkanToast('Modul pembayaran gagal dimuat. Periksa koneksi, lalu coba lagi.', 'gagal', { durasi: 6000 }); };
   s.onload = function () { if (window.DJPMPembayaranExcel) jalankan(window.DJPMPembayaranExcel); else s.onerror(); };
-  s.src = '/js/app-pembayaran-excel.js?v=20271223';
+  s.src = '/js/app-pembayaran-excel.js?v=20271228';
   document.head.appendChild(s);
 }
 window.toolsDownloadBatch = function (batchId) { toolsModulPembayaran(function (M) { M.unduh(dataPengguna.token, batchId); }); };
@@ -3503,7 +3503,7 @@ if (btnEksekusiLogout) {
     if (typeof cacheDashboardProgres !== 'undefined') {
       cacheDashboardProgres = {};
     }
-    ['btn-keluar-aplikasi', 'fab-ganti-password', 'btn-panduan', 'btn-retur-kematian']
+    ['btn-keluar-aplikasi', 'fab-ganti-password', 'btn-panduan']
       .forEach(function (id) {
         const el = document.getElementById(id);
         if (el) el.classList.add('hidden');

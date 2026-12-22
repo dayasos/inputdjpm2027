@@ -166,3 +166,10 @@ Catatan: editor proyek lama "Sistem Input DJPM 2027" berisi kode versi 2026-09-1
 
 ## Format berkas bank (2026-12-22)
 User mengirim format baru: tanpa nama bulan di A1, judul `NO. REK | NAMA` di baris 1, data mulai baris 2. Sudah terbaca tanpa ubah kode (judul dicari di 10 baris pertama); bulan dipilih manual. Keterangan di layar diperbarui; uji layar ditambah.
+
+## Tombol baru "Retur & Kematian" (2026-12-22, LOKAL, belum tayang)
+- Tombol lama (`btn-retur-kematian`, SSO ke aplikasi Retur terpisah) DIHAPUS: tombol, handler klik di app-core.js, aksi server `buatTokenSSORetur` (domains/sso.ts dihapus), uji lama `retur-dalam-pengembangan`.
+- Tombol baru `tab-retur-kematian` (khusus Admin Utama) membuka panel `panel-retur-kematian` dari modul malas `public/js/app-retur-kematian.js` (hanya dimuat untuk UTAMA). Isi masih kosong ("sedang disiapkan") + pintasan ke Tools > Retur. Kode baru untuk modul Retur & Kematian ditulis di berkas ini.
+- Versi skrip inti disamakan ke 20271228 (api-bridge, app-core, app-transaksi, app-admin, app-kelola-data, alamat-tugas, app-pesan-periode) dan CSS ?v=20271069 (kelas amber tombol lama tak dipakai lagi).
+- Uji: `scripts/uji/layar/retur-kematian.mjs` (22 cek). Suite penuh: 905 lulus, 2 gagal bawaan (tanggal-sensitif, sudah ada di origin/main).
+- Aplikasi Retur lama (retur.djpmkotamedan.web.id) tetap hidup tapi tak ditautkan lagi. Secret `SSO_SECRET_KEY` / `SSO_URL_RETUR` di Supabase boleh dihapus kemudian.

@@ -24,7 +24,7 @@
   // Elemen yang HARUS tersembunyi bagi verifikator (selain yang sudah disembunyikan terapkanHakAkses untuk peran non-UTAMA).
   var ID_SEMBUNYI = [
     'tab-input', 'panel-input',
-    'btn-retur-kematian', 'btn-data-detail',
+    'tab-retur-kematian', 'btn-data-detail',
     'btn-progres-kuota', 'btn-kelola-kuota', 'tab-tools', 'tab-kelola-data', 'panel-kelola-data',
     'btn-kelola-user', 'btn-kelola-rumah-ibadah', 'btn-sync-sheet-2026',
     'btn-cek-rumah-ibadah', 'btn-salin-wa-kecamatan', 'btn-salin-wa-kemenag'

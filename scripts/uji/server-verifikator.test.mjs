@@ -79,7 +79,7 @@ test("GERBANG: seluruh aksi di ALLOWED index.ts DITOLAK untuk VERIFIKATOR kecual
     "simpanTemplatAlasan", "ubahAktifTemplatAlasan", "hapusTemplatAlasan", "urutkanTemplatAlasan", "tambahUserBaru", "hapusUser", "resetPasswordUser", "ubahDataUserOlehAdmin",
     "ambilDaftarAkun", "ambilDaftarAkunLengkap", "simpanKuota", "getSemuaKuota", "buatBatchPembayaran", "setInputKecKem", "aturJadwalPeriode", "terbitkanPesanAdmin",
     "tambahRumahIbadah", "ubahRumahIbadah", "hapusRumahIbadah", "sinkronDataSheet2026", "eksporDataKeSpreadsheet", "laporkanPerbaikanBerkas", "simpanCatatanRekomendasiMui",
-    "ambilDataDetail", "cekNikRealtime", "buatTokenSSORetur", "cekBatasWaktuVerifikasi", "ubahProfilUser"];
+    "ambilDataDetail", "cekNikRealtime", "cekBatasWaktuVerifikasi", "ubahProfilUser"];
   for (const aksi of terlarang) {
     assert.equal(AKSI_VERIFIKATOR.has(aksi), false, "TIDAK boleh di daftar-putih: " + aksi);
     assert.equal(ditolakUntukVerifikator("VERIFIKATOR", aksi), true, aksi);

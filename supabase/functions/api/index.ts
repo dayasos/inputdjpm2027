@@ -57,7 +57,6 @@ import {
   simpanSkLayanan,
   unduhExcelBatch,
 } from "./domains/pembayaran.ts";
-import { buatTokenSSORetur } from "./domains/sso.ts";
 // Data retur bulanan (Tools > Retur): semua khusus Admin Utama, dicek di domains/returBulanan.ts
 import { ambilReturBulanan, cadangkanReturBulanan, daftarReturBulanan, hapusReturBulanan, pratinjauReturBulanan, simpanReturBulanan } from "./domains/returBulanan.ts";
 import { ambilDataTahunHakAkses, ambilRiwayatEdit, ambilTahunTersedia } from "./domains/riwayat.ts";
@@ -254,7 +253,6 @@ const ALLOWED: Record<string, Handler> = {
   simpanProfilUser,
   ubahProfilUser,
   eksporDataKeSpreadsheet,
-  buatTokenSSORetur,
   pratinjauReturBulanan,
   simpanReturBulanan,
   daftarReturBulanan,

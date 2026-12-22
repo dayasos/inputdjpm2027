@@ -867,11 +867,6 @@ function terapkanHakAkses(role, kecamatan, inputDitutup) {
   if (_tabRekap) _tabRekap.classList.remove('hidden');
   if (_tabInput) _tabInput.click();
 
-  const btnReturKematian = document.getElementById('btn-retur-kematian');
-  if (btnReturKematian) {
-    btnReturKematian.classList.toggle('hidden', isMui);
-    btnReturKematian.title = role === "UTAMA" ? "Retur & Kematian" : "Retur & Kematian (sedang dalam pengembangan)";
-  }
   const btnKeluar = document.getElementById('btn-keluar-aplikasi');
   if (btnKeluar) btnKeluar.classList.remove('hidden');
   const fabGantiPassword = document.getElementById('fab-ganti-password');
@@ -1075,32 +1070,6 @@ function periksaStatusAkses() {
     .statusInputKecKem(dataPengguna.token);
 }
 window.periksaStatusAkses = periksaStatusAkses;
-
-// SEMENTARA (2026-11-19): aplikasi Retur & Kematian belum siap; hanya Admin Utama yang boleh masuk (dibuka 2026-12-21). Server juga menolak membuat token SSO (sso.ts, RETUR_DALAM_PENGEMBANGAN); ubah keduanya untuk membuka kembali.
-const RETUR_DALAM_PENGEMBANGAN = true;
-document.getElementById('btn-retur-kematian').addEventListener('click', function () {
-  if (!pastikanLogin()) return;
-  if (RETUR_DALAM_PENGEMBANGAN && dataPengguna.role !== "UTAMA") {
-    tampilkanToast('Aplikasi Retur & Kematian sedang dalam pengembangan dan belum dapat dibuka. Mohon tunggu informasi selanjutnya.', 'info', { durasi: 7000 });
-    return;
-  }
-  const btn = this;
-  setTombolMemuat(btn, "Membuka...");
-  google.script.run
-    .withSuccessHandler(function (res) {
-      pulihkanTombol(btn);
-      if (res && res.sukses) {
-        window.open(res.url, '_blank');
-      } else {
-        tampilkanToast('Gagal membuka aplikasi Retur: ' + (res ? res.pesan : 'tidak diketahui'), 'gagal');
-      }
-    })
-    .withFailureHandler(function (err) {
-      pulihkanTombol(btn);
-      tampilkanToast(pesanErrorRamah(err), 'gagal');
-    })
-    .buatTokenSSORetur(dataPengguna.token);
-});
 
 const btnKelolaUserNav = document.getElementById('btn-kelola-user');
 if (btnKelolaUserNav) {

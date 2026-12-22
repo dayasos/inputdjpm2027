@@ -35,7 +35,6 @@ function buatDetail({ status = "Proses Verifikasi", ket = "", tgl = "", oleh = "
 }
 function jawab(aksi, args) {
   if (aksi === "pulihkanSesi") return { sukses: true, token: "TOKEN-UJI", username: peran === "VERIFIKATOR" ? "verif_andi" : "petugas", role: peran, kecamatan: peran === "GURU MAGHRIB MENGAJI" ? "MEDAN MARELAN" : "", userId: "", profileBelumDiisi: false, profil: { namaLengkap: "ANDI SAPUTRA", nomorHp: "0800", jabatan: "Verifikator" } };
-  if (aksi === "buatTokenSSORetur") { panggilan.push({ aksi, args }); return { sukses: true, url: "https://retur.example/?sso=x" }; }
   if (aksi === "ubahAkunSendiri") { panggilan.push({ aksi, args }); return { sukses: true, pesan: "Password berhasil diperbarui." }; }
   if (aksi === "getMasterLayanan") return { kecamatan: ["IMAM MASJID"], kemenag: ["GURU MAGHRIB MENGAJI"] };
   if (aksi === "ambilDetailPenerimaPerBaris") return { sukses: true, dataLengkap: detail };
@@ -119,7 +118,7 @@ try {
   cek("VERIFIKATOR: tab Input tersembunyi dan panel Input tidak terlihat", keadaan.tabInput === "tersembunyi" && keadaan.panelInput === "tersembunyi", JSON.stringify(keadaan));
   cek("VERIFIKATOR: tab Input tidak bisa diklik (nonaktif)", await js("(() => { const t = document.getElementById('tab-input'); return !!t && (t.disabled === true || t.style.pointerEvents === 'none'); })()"));
   cek("VERIFIKATOR: tampilan awal = Lihat Data", keadaan.panelRekap === "tampil", JSON.stringify(keadaan));
-  for (const idEl of ["btn-data-detail", "btn-retur-kematian", "tab-tools", "tab-kelola-data", "btn-kelola-kuota", "btn-progres-kuota", "btn-kelola-user", "btn-kelola-rumah-ibadah", "btn-cek-rumah-ibadah"]) {
+  for (const idEl of ["btn-data-detail", "tab-retur-kematian", "tab-tools", "tab-kelola-data", "btn-kelola-kuota", "btn-progres-kuota", "btn-kelola-user", "btn-kelola-rumah-ibadah", "btn-cek-rumah-ibadah"]) {
     const s = await tampil(idEl);
     cek(`VERIFIKATOR: ${idEl} tidak terlihat`, s !== "tampil", s);
   }
@@ -274,13 +273,8 @@ try {
   cek("GMM (regresi): TIDAK ada panel verifikasi dan tidak ada tombol status", k.judulPanel === null && k.tombol.length === 0, JSON.stringify(k));
   cek("GMM (regresi): tab Input tetap terlihat; modul verifikator tidak dimuat", (await tampil("tab-input")) === "tampil" && !skripDimuat.some((u) => /app-verifikator\.js/.test(u)));
 
-  // ============================ Retur & Kematian (sementara: dalam pengembangan) ============================
-  await js("window.__dibukaTab = []; window.open = (u) => { window.__dibukaTab.push(u); return null; }; document.getElementById('btn-retur-kematian').click(); true");
-  await tidur(600);
-  const retur = await js("JSON.stringify({ toast: (document.getElementById('toast-container') || {}).textContent || '', tab: window.__dibukaTab })");
-  const rr = JSON.parse(retur);
-  cek("RETUR: klik tombol 'Retur & Kematian' menampilkan informasi 'sedang dalam pengembangan'", /sedang dalam pengembangan/.test(rr.toast), retur);
-  cek("RETUR: tidak membuka tab baru dan tidak meminta token SSO ke server", rr.tab.length === 0 && !panggilan.some((p) => p.aksi === "buatTokenSSORetur"), retur);
+  // ============================ Retur & Kematian (kode baru: khusus Admin Utama)
+  cek("RETUR: modul Retur & Kematian tidak dimuat untuk verifikator, panelnya tidak ada", !skripDimuat.some((u) => /app-retur-kematian\.js/.test(u)) && (await js("!document.getElementById('panel-retur-kematian')")));
 
   cek("Tidak ada galat JavaScript selama pengujian", galatJs.length === 0, galatJs.slice(0, 3).join(" | "));
 } catch (err) { console.log("GALAT HARNESS: " + err.message); gagal++; }
