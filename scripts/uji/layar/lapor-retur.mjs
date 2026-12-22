@@ -19,6 +19,8 @@ let ws, id = 0; const tunggu = new Map(); const galatJs = []; const aksi = []; c
 let peran = "UTAMA";
 let sudahLapor = false;       // setelah simpan berhasil: penerima 1 berstatus sudah dilaporkan
 let gagalSimpan = null;       // bila diisi: jawaban simpan dibuat gagal
+let gagalkanBaca = false;     // putuskan daftarReturWilayahSaya/daftarLaporReturSaya (uji Muat ulang saat sinyal putus)
+let tundaKonteks = 0;          // ms: memperlambat jawaban getKonteksLaporRetur (uji tombol Muat ulang)
 let tundaSkripLapor = 0;      // ms: memperlambat pemuatan app-lapor-retur.js (uji Keluar saat skrip masih dimuat)
 const CORS = [{ name: "Access-Control-Allow-Origin", value: "*" }, { name: "Access-Control-Allow-Headers", value: "*" }, { name: "Access-Control-Allow-Methods", value: "*" }];
 
@@ -61,7 +63,10 @@ async function dialihkan(p) {
   let a = "?", args = [];
   try { const j = JSON.parse(p.request.postData || "{}"); a = j.action; args = (j.args || []).slice(1); /* argumen pertama = token sesi */ } catch { /* abaikan */ }
   aksi.push(a);
-  await kirim("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 200, responseHeaders: [...CORS, { name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ result: jawab(a, args) })).toString("base64") });
+  if (gagalkanBaca && (a === "daftarReturWilayahSaya" || a === "daftarLaporReturSaya")) { await kirim("Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }); return; }
+  const hasil = jawab(a, args);
+  if (a === "getKonteksLaporRetur" && tundaKonteks) { const ms = tundaKonteks; tundaKonteks = 0; await tidur(ms); }
+  await kirim("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 200, responseHeaders: [...CORS, { name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ result: hasil })).toString("base64") });
 }
 function kirim(method, params = {}) { return new Promise((r) => { const i = ++id; tunggu.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); }); }
 async function sambung() {
@@ -121,6 +126,29 @@ try {
   cek("  centang 'Tampilkan yang sudah dilaporkan': 3 baris, WARGA TIGA berlencana status, tanpa tombol", await js("(() => { const tr = [...document.querySelectorAll('#lapor-tabel-retur tbody tr')]; const t = tr.find((r) => r.textContent.includes('WARGA TIGA')); return tr.length === 3 && !!t && !t.querySelector('button') && t.textContent.includes('DIPROSES'); })()"));
   await js("document.getElementById('lapor-tampil-sudah').click(); true");
   cek("  Kecamatan tidak melihat tautan Drive; tabel laporan menampilkan pesan kosong", await js("!document.querySelector('#lapor-tabel-laporan a') && document.getElementById('lapor-tabel-laporan').textContent.includes('Belum ada laporan')"));
+
+  // Tombol "Muat ulang": harus terlihat bekerja walau datanya sama
+  const konteksSebelum = aksi.filter((a) => a === "getKonteksLaporRetur").length;
+  await js("document.getElementById('toast-container').textContent = ''; true");
+  tundaKonteks = 1500;
+  await js("document.getElementById('lapor-segarkan').click(); true");
+  await tidur(400);
+  cek("Muat ulang (sedang memuat): tombol berputar 'Memuat...' dan terkunci, tabel laporan menampilkan 'Memuat...'", await js("(() => { const b = document.getElementById('lapor-segarkan'); return b.disabled && /Memuat/.test(b.textContent) && !!b.querySelector('.spinner-tombol') && /Memuat/.test(document.getElementById('lapor-tabel-laporan').textContent); })()"));
+  await tungguSampai("/Data diperbarui/.test(document.getElementById('toast-container').textContent)", "pemberitahuan data diperbarui");
+  cek("Muat ulang (selesai): tombol kembali 'Muat ulang', pemberitahuan 'Data diperbarui: 3 data retur, 0 laporan bulan MARET', permintaan ke server terkirim", await js("(() => { const b = document.getElementById('lapor-segarkan'); return !b.disabled && b.textContent.trim() === 'Muat ulang'; })()") && /Data diperbarui: 3 data retur, 0 laporan bulan MARET/.test(await teks("toast-container")) && aksi.filter((a) => a === "getKonteksLaporRetur").length === konteksSebelum + 1, await teks("toast-container"));
+  // Muat ulang saat sinyal putus (konteks berhasil, dua tabel gagal): cukup SATU pemberitahuan merah, tanpa "Data diperbarui"
+  await js("document.getElementById('toast-container').textContent = ''; true");
+  gagalkanBaca = true;
+  await js("document.getElementById('lapor-segarkan').click(); true");
+  await tungguSampai("/Gagal memuat laporan/.test(document.getElementById('lapor-tabel-laporan').textContent) && /Gagal memuat data retur/.test(document.getElementById('lapor-ringkas-retur').textContent)", "kedua tabel gagal", 80);
+  await tidur(600);
+  gagalkanBaca = false;
+  const merah = await js("document.querySelectorAll('#toast-container [data-jenis=gagal]').length");
+  cek("Muat ulang saat sinyal putus: tepat 1 pemberitahuan merah (tidak bertumpuk), tanpa 'Data diperbarui', tombol pulih", merah === 1 && !/Data diperbarui/.test(await teks("toast-container")) && await js("!document.getElementById('lapor-segarkan').disabled"), "merah=" + merah + " :: " + await teks("toast-container"));
+  await js("document.getElementById('toast-container').textContent = ''; true");
+  await js("document.getElementById('lapor-segarkan').click(); true");
+  await tungguSampai("/Data diperbarui/.test(document.getElementById('toast-container').textContent)", "pulih setelah sinyal kembali");
+  cek("  daftar retur dan laporan terisi kembali", await js("document.querySelectorAll('#lapor-tabel-retur tbody tr').length") === 2 && /Belum ada laporan/.test(await teks("lapor-tabel-laporan")));
 
   // Cari NIK
   await js("(() => { const i = document.getElementById('lapor-nik'); i.value = '123'; document.getElementById('lapor-periksa').click(); return true; })()");

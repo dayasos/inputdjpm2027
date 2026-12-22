@@ -36,6 +36,8 @@
   }
   var UTAMA = 'bg-sky-600 hover:bg-sky-700 text-white';
   var GARIS = 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100';
+  // Bingkai kolom isian = warna tab Import Excel (violet; lihat TAB_DALAM di app-retur-kematian.js).
+  var BINGKAI = 'border-2 border-violet-400 rounded-lg bg-white hover:border-violet-500 focus:ring-2 focus:ring-violet-200 focus:border-violet-600 outline-none';
   var BAHAYA = 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200';
 
   function server(aksi, args) {
@@ -204,13 +206,13 @@
     var grid = buat('div', 'grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end');
 
     var kBulan = buat('label', 'block text-xs font-medium text-slate-600', 'Bulan Retur ' + TAHUN);
-    el.bulan = buat('select', 'mt-1 w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white');
+    el.bulan = buat('select', 'mt-1 w-full px-3 py-2 text-sm ' + BINGKAI);
     el.bulan.id = 'retur-bulan';
     [''].concat(BULAN).forEach(function (b) { var o = buat('option', '', b || '-- Pilih Bulan --'); o.value = b; el.bulan.appendChild(o); });
     kBulan.appendChild(el.bulan);
 
     var kBerkas = buat('label', 'block text-xs font-medium text-slate-600', 'Berkas Excel dari bank (.xlsx)');
-    el.berkas = buat('input', 'mt-1 w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white');
+    el.berkas = buat('input', 'mt-1 w-full px-3 py-2 text-xs ' + BINGKAI);
     el.berkas.id = 'retur-berkas';
     el.berkas.type = 'file';
     el.berkas.accept = '.xlsx';
@@ -328,7 +330,7 @@
     var saring = null;
     if (perlu > 0) {
       var label = buat('label', 'flex items-center gap-2 text-xs text-slate-600');
-      saring = buat('input');
+      saring = buat('input', 'accent-violet-600');
       saring.type = 'checkbox';
       saring.id = 'retur-saring';
       label.appendChild(saring);

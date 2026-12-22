@@ -15,11 +15,16 @@
   var PEMICU_LAIN = ['tab-input', 'tab-rekap', 'tab-tools', 'tab-kelola-data', 'btn-kelola-user', 'btn-kelola-rumah-ibadah'];
   var TAB_BIASA = ['tab-input', 'tab-rekap', 'tab-tools'];
   // Tab di dalam halaman ini (dibuat satu per satu). Tambah tab baru: tambah baris di sini + fungsi buka di BUKA_TAB.
-  var TAB_DALAM = [['import', 'Import Excel'], ['lapor', 'Lapor Retur']];
+  // [kunci, judul, warna]. Keputusan user: tiap tab punya warna SENDIRI (berbeda dari tab lain); kolom isian di halamannya ikut warna itu.
+  // Tab baru nanti: pilih warna yang belum dipakai (mis. orange, fuchsia, cyan) dan tambahkan kelasnya di WARNA_TAB di bawah
+  // (tulis lengkap, jangan dirangkai, agar terbaca oleh pembangun CSS Tailwind).
+  var TAB_DALAM = [['import', 'Import Excel', 'violet'], ['lapor', 'Lapor Retur', 'teal']];
   var ADMIN_SAJA = { import: true };   // tab yang hanya untuk Admin Utama
   var PERAN_DITOLAK = ['MUI', 'VERIFIKATOR'];   // keputusan user (K1): MUI melapor lewat akun Kecamatan wilayah tugasnya
-  var KELAS_AKTIF = ['bg-white', 'text-slate-900', 'shadow-sm'];
-  var KELAS_DIAM = ['text-slate-500', 'hover:text-slate-800'];
+  var WARNA_TAB = {
+    violet: { aktif: ['bg-violet-600', 'text-white', 'border-violet-600', 'shadow-sm'], diam: ['bg-violet-50', 'text-violet-700', 'border-violet-200', 'hover:bg-violet-100'] },
+    teal: { aktif: ['bg-teal-600', 'text-white', 'border-teal-600', 'shadow-sm'], diam: ['bg-teal-50', 'text-teal-700', 'border-teal-200', 'hover:bg-teal-100'] }
+  };
   var PENUTUP_KELOLA = ['nonaktifkanTabKelolaUser', 'nonaktifkanTabKelolaData', 'nonaktifkanTabKelolaIbadah'];
 
   var tab = null;
@@ -76,12 +81,12 @@
     kepala.appendChild(sub);
     p.appendChild(kepala);
 
-    var nav = buat('div', 'inline-flex gap-1 p-1 mb-4 bg-slate-200 rounded-xl');
+    var nav = buat('div', 'inline-flex flex-wrap gap-2 mb-4');
     nav.id = 'retur-tab-nav';
     nav.setAttribute('role', 'group');
     nav.setAttribute('aria-label', 'Halaman Retur & Kematian');
     TAB_DALAM.forEach(function (t) {
-      var tombol = buat('button', 'px-4 py-2 rounded-lg text-xs font-semibold transition min-h-[38px]', t[1]);
+      var tombol = buat('button', 'px-4 py-2 rounded-lg border-2 text-xs font-semibold transition min-h-[38px]', t[1]);
       tombol.type = 'button';
       tombol.id = 'retur-tab-' + t[0];
       tombol.setAttribute('aria-controls', 'retur-halaman-' + t[0]);
@@ -151,8 +156,9 @@
       if (halaman) halaman.classList.toggle('hidden', !aktif);
       if (!tombol) return;
       tombol.setAttribute('aria-pressed', String(aktif));
-      KELAS_AKTIF.forEach(function (k) { tombol.classList.toggle(k, aktif); });
-      KELAS_DIAM.forEach(function (k) { tombol.classList.toggle(k, !aktif); });
+      var warna = WARNA_TAB[t[2]];
+      warna.diam.forEach(function (k) { tombol.classList.toggle(k, !aktif); });
+      warna.aktif.forEach(function (k) { tombol.classList.toggle(k, aktif); });
     });
     if (BUKA_TAB[nama]) BUKA_TAB[nama]();
   }

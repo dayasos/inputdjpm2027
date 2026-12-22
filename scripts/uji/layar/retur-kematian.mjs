@@ -110,8 +110,19 @@ try {
   await js("document.getElementById('tab-retur-kematian').click(); true");
   cek("Dibuka lagi sesudah dipakai pindah-pindah: tampil sendirian", await tampil("panel-retur-kematian") && !(await tampil("panel-tools")) && !(await tampil("panel-rekap")) && !(await tampil("panel-input")) && !(await tampil("panel-kelola-data")) && !(await tampil("panel-kelola-user")) && !(await tampil("panel-kelola-ibadah")));
   cek("  Admin Utama: tab 'Import Excel' dan 'Lapor Retur' sama-sama terlihat; Import Excel yang aktif", await tampil("retur-tab-import") && await tampil("retur-tab-lapor") && await js("document.getElementById('retur-tab-import').getAttribute('aria-pressed') === 'true'"));
+  // Warna tab (keputusan user): tiap tab berwarna sendiri; kolom isian di halamannya ikut warna tab itu.
+  const warna = (id) => js("getComputedStyle(document.getElementById('" + id + "')).backgroundColor");
+  const bingkai = (id) => js("getComputedStyle(document.getElementById('" + id + "')).borderTopColor");
+  const impAktif = await warna("retur-tab-import"), lapDiam = await warna("retur-tab-lapor"), bingkaiImport = await bingkai("retur-bulan");
   await js("document.getElementById('retur-tab-lapor').click(); true");
   await tungguSampai("!!document.getElementById('lapor-bulan') && document.getElementById('lapor-bulan').options.length > 0", "layar Lapor Retur dimuat (Admin Utama)");
+  const lapAktif = await warna("retur-tab-lapor"), impDiam = await warna("retur-tab-import"), bingkaiLapor = await bingkai("lapor-nik");
+  const abu = (c) => /rgb\((\d+), \1, \1\)/.test(c) || c === "rgba(0, 0, 0, 0)";
+  const rgb = (x) => (x.match(/\d+/g) || []).map(Number);
+  const ungu = (x) => { const [r, g, b] = rgb(x); return b - g > 60 && r > g; };          // violet; abu kebiruan (slate) tidak lolos
+  const toska = (x) => { const [r, g, b] = rgb(x); return g - r > 80 && b - r > 60; };   // teal
+  const semua = [impAktif, lapDiam, lapAktif, impDiam, bingkaiImport, bingkaiLapor];
+  cek("  Warna tab: Import Excel dan Lapor Retur berwarna (bukan abu/putih), beda satu sama lain, aktif beda dengan diam; bingkai kolom isian berwarna dan beda antar tab", semua.every((c) => c && !abu(c)) && impAktif !== lapAktif && impAktif !== impDiam && lapAktif !== lapDiam && ungu(bingkaiImport) && toska(bingkaiLapor), semua.join(" | "));
   cek("  Admin Utama: klik tab Lapor Retur memuat layarnya (pilih bulan, cari NIK)", await tampil("lapor-bulan") && await tampil("lapor-nik") && !(await tampil("retur-proses")) && aksi.includes("getKonteksLaporRetur"), JSON.stringify(aksi));
   await js("document.getElementById('retur-tab-import').click(); true");
   await js("document.documentElement.classList.remove('is-logged-in', 'role-utama'); true");

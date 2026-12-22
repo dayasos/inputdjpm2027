@@ -38,7 +38,8 @@
   var UTAMA = 'bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-50 disabled:cursor-not-allowed';
   var GARIS = 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100';
   var BAHAYA = 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200';
-  var KOTAK = 'w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-sky-500 focus:border-sky-500 outline-none';
+  // Bingkai kolom isian = warna tab Lapor Retur (teal; lihat TAB_DALAM di app-retur-kematian.js).
+  var KOTAK = 'w-full px-3 py-2 border-2 border-teal-400 rounded-lg text-sm bg-white hover:border-teal-500 focus:ring-2 focus:ring-teal-200 focus:border-teal-600 outline-none';
 
   function server(aksi, args) {
     return new Promise(function (resolve, reject) {
@@ -47,7 +48,15 @@
     });
   }
   function toast(pesan, jenis) { tampilkanToast(pesan, jenis); }
-  function toastGalat(e) { toast(typeof pesanErrorRamah === 'function' ? pesanErrorRamah(e) : String((e && e.message) || e), 'gagal'); }
+  // Tabel retur & laporan dimuat bersamaan: saat sinyal putus keduanya gagal dengan pesan yang sama. Tampilkan sekali saja.
+  var galatTerakhir = { pesan: '', waktu: 0 };
+  function toastGalat(e) {
+    var pesan = typeof pesanErrorRamah === 'function' ? pesanErrorRamah(e) : String((e && e.message) || e);
+    var kini = Date.now();
+    if (pesan === galatTerakhir.pesan && kini - galatTerakhir.waktu < 2000) return;
+    galatTerakhir = { pesan: pesan, waktu: kini };
+    toast(pesan, 'gagal');
+  }
   function adalahUtama() { return dataPengguna && dataPengguna.role === 'UTAMA'; }
 
   function samarkanNik(nik) {
@@ -124,7 +133,7 @@
     el.cari.id = 'lapor-cari'; el.cari.type = 'search'; el.cari.placeholder = 'Cari nama / NIK / rekening'; el.cari.setAttribute('aria-label', 'Cari di daftar retur');
     el.cari.addEventListener('input', gambarRetur);
     var labelSemua = buat('label', 'flex items-center gap-2 text-xs text-slate-600 cursor-pointer');
-    el.tampilSudah = buat('input'); el.tampilSudah.type = 'checkbox'; el.tampilSudah.id = 'lapor-tampil-sudah';
+    el.tampilSudah = buat('input', 'accent-teal-600'); el.tampilSudah.type = 'checkbox'; el.tampilSudah.id = 'lapor-tampil-sudah';
     el.tampilSudah.addEventListener('change', gambarRetur);
     labelSemua.appendChild(el.tampilSudah); labelSemua.appendChild(buat('span', null, 'Tampilkan yang sudah dilaporkan'));
     alat.appendChild(el.cari); alat.appendChild(labelSemua);
@@ -158,10 +167,12 @@
     // Penanda urutan: jawaban lama (tab dibuka berkali-kali, atau milik akun sebelumnya) tidak boleh menimpa yang baru,
     // mis. profil pelapor akun lama terisi di formulir akun baru.
     var nomor = ++urutanKonteks;
-    el.segarkan.disabled = true;
+    // Klik manual "Muat ulang" harus terlihat bekerja walau datanya tidak berubah: tombol berputar, tabel "Memuat...", lalu pemberitahuan hasil.
+    if (paksa) { setTombolMemuat(el.segarkan, 'Memuat...'); el.tabelLaporan.textContent = ''; el.tabelLaporan.appendChild(buat('p', 'p-3 text-xs text-slate-500', 'Memuat...')); }
+    else el.segarkan.disabled = true;
     return server('getKonteksLaporRetur', []).then(function (res) {
       if (nomor !== urutanKonteks) return;
-      el.segarkan.disabled = false;
+      pulihkanTombol(el.segarkan);
       if (!res || !res.sukses) { el.isi.classList.add('hidden'); pesanUtama((res && res.pesan) || 'Gagal memuat Lapor Retur.'); return; }
       konteks = res;
       var daftar = res.bulan || [];
@@ -181,10 +192,17 @@
       var ada = daftar.some(function (b) { return b.bulan === bulan; });
       bulan = ada ? bulan : daftar[daftar.length - 1].bulan;
       el.bulan.value = bulan;
-      return muatSemua();
+      var bulanDimuat = bulan;
+      return muatSemua().then(function () {
+        // Gagal sebagian sudah diberi tahu muatRetur/muatLaporan (teks di tabel + pemberitahuan): jangan ditumpuk lagi.
+        // Bulan diganti selagi memuat: angka di sini milik bulan lama, jadi diam saja.
+        if (!paksa || nomor !== urutanKonteks || bulan !== bulanDimuat || !dataRetur || !dataLaporan) return;
+        toast('Data diperbarui: ' + dataRetur.length + ' data retur, ' + dataLaporan.length + ' laporan bulan ' + bulan + '.', 'sukses');
+      });
     }).catch(function (e) {
       if (nomor !== urutanKonteks) return;
-      el.segarkan.disabled = false;
+      pulihkanTombol(el.segarkan);
+      if (paksa) { el.tabelLaporan.textContent = ''; el.tabelLaporan.appendChild(buat('p', 'p-3 text-xs text-slate-500', 'Gagal memuat laporan. Klik "Muat ulang".')); }
       pesanUtama('Gagal memuat Lapor Retur. Periksa koneksi, lalu klik "Muat ulang".');
       if (paksa) toastGalat(e);
     });
