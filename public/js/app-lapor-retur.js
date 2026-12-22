@@ -381,7 +381,8 @@
 
   function bukaForm(sumber) {
     if (formAktif && formAktif.mengirim) { toast('Laporan sedang dikirim. Tunggu sampai selesai.', 'peringatan'); return; }
-    var f = { sumber: sumber, bulan: bulan, berkas: {}, memproses: 0, nomor: {}, mengirim: false, kontrol: {} };
+    lepasSemuaPratinjau(formAktif);
+    var f = { sumber: sumber, bulan: bulan, berkas: {}, memproses: 0, nomor: {}, mengirim: false, kontrol: {}, urlPratinjau: {} };
     formAktif = f;
     el.bulan.disabled = true;
     var w = el.formWadah;
@@ -393,14 +394,21 @@
     kartu.addEventListener('submit', function (e) { e.preventDefault(); kirimForm(); });
     kartu.appendChild(buat('h3', 'text-sm font-bold text-slate-800', 'Laporan Retur - ' + f.bulan));
 
-    var info = buat('div', 'grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 rounded-lg p-3');
+    var info = buat('div', 'grid grid-cols-1 sm:grid-cols-2 gap-3');
     info.appendChild(baca('Nama', sumber.nama));
     info.appendChild(baca('NIK', sumber.nik));
     info.appendChild(baca('Layanan', sumber.layanan));
     info.appendChild(baca('Kecamatan / Kelurahan', sumber.kecamatan + ' / ' + (sumber.kelurahan || '-')));
     info.appendChild(baca('Rekening Lama', sumber.rekeningLama));
     info.appendChild(baca('Nama di Rekening Bank', sumber.namaRekeningBank));
-    kartu.appendChild(info);
+    var kotakInfo = buat('div', 'rounded-xl border-2 border-sky-300 bg-sky-50 p-3 space-y-2');
+    kotakInfo.id = 'lapor-kotak-penerima';
+    kotakInfo.appendChild(buat('h4', 'text-xs font-bold text-sky-800 uppercase tracking-wide', 'Data Penerima (sesuai Data Retur)'));
+    kotakInfo.appendChild(info);
+    kartu.appendChild(kotakInfo);
+    var kotakIsi = buat('div', 'rounded-xl border-2 border-amber-300 bg-amber-50 p-3 space-y-3');
+    kotakIsi.id = 'lapor-kotak-isian';
+    kotakIsi.appendChild(buat('h4', 'text-xs font-bold text-amber-800 uppercase tracking-wide', 'Isian Perbaikan (diisi pelapor)'));
 
     var kisi = buat('div', 'grid grid-cols-1 sm:grid-cols-2 gap-3');
     var jenis = buat('select', KOTAK);
@@ -435,26 +443,48 @@
     var jabatan = masukan('text', 100); jabatan.value = profil.jabatan || '';
     f.kontrol.jabatan = jabatan;
     kisi.appendChild(kolom('Jabatan Pelapor', jabatan, 'lapor-jabatan'));
-    kartu.appendChild(kisi);
+    kotakIsi.appendChild(kisi);
 
     var ket = buat('textarea', KOTAK); ket.rows = 2; ket.maxLength = 500;
     f.kontrol.keterangan = ket;
-    kartu.appendChild(kolom('Keterangan', ket, 'lapor-keterangan'));
+    kotakIsi.appendChild(kolom('Keterangan', ket, 'lapor-keterangan'));
+    kartu.appendChild(kotakIsi);
 
     var kberkas = buat('div', 'grid grid-cols-1 sm:grid-cols-2 gap-3');
     BERKAS.forEach(function (b) {
-      var inp = buat('input', 'block w-full text-xs text-slate-600');
-      inp.type = 'file'; inp.accept = 'image/*,application/pdf';
+      var kotak = buat('div', 'rounded-xl p-3 flex flex-col gap-2');
+      kotak.id = 'lapor-kotak-' + b[0].toLowerCase();
+      kotak.appendChild(buat('div', 'text-sm font-bold text-slate-800', b[1] + ' *'));
+      // Seluruh tombol adalah label dari input berkas: klik di mana pun pada tombol membuka pemilih foto/kamera.
+      var tombolPilih = buat('label', 'cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-semibold transition focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-sky-500');
+      var inp = buat('input', 'sr-only');
+      inp.type = 'file'; inp.accept = 'image/*,application/pdf'; inp.id = 'lapor-file-' + b[0].toLowerCase();
       inp.addEventListener('change', function () { pilihBerkas(f, b[0], inp); });
-      var status = buat('p', 'text-[11px] text-slate-500 break-words');
+      var ikon = buat('span', 'w-5 h-5 shrink-0 inline-flex');
+      ikon.innerHTML = '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>';   // teks tetap, bukan dari server
+      var teksPilih = buat('span', null, 'Pilih / Ambil ' + b[1]);
+      tombolPilih.appendChild(inp); tombolPilih.appendChild(ikon); tombolPilih.appendChild(teksPilih);
+      kotak.appendChild(tombolPilih);
+      var pratinjau = buat('div', 'hidden');
+      kotak.appendChild(pratinjau);
+      var status = buat('p', 'text-xs break-words');
       status.id = 'lapor-status-' + b[0].toLowerCase();
       status.setAttribute('aria-live', 'polite');
+      kotak.appendChild(status);
+      kotak.appendChild(buat('p', 'text-[11px] text-slate-500', 'Foto atau PDF, maksimal 2 MB. Foto dikecilkan otomatis.'));
       f.kontrol['file' + b[0]] = status;
-      var k = kolom(b[1] + ' *', inp, 'lapor-file-' + b[0].toLowerCase(), 'Foto atau PDF, maksimal 2 MB. Foto dikecilkan otomatis.');
-      k.appendChild(status);
-      kberkas.appendChild(k);
+      f.kontrol['kotak' + b[0]] = kotak;
+      f.kontrol['tombol' + b[0]] = tombolPilih;
+      f.kontrol['teksTombol' + b[0]] = teksPilih;
+      f.kontrol['pratinjau' + b[0]] = pratinjau;
+      kberkas.appendChild(kotak);
+      gayaBerkas(f, b[0]);
     });
-    kartu.appendChild(kberkas);
+    var kotakBerkas = buat('div', 'rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 space-y-2');
+    kotakBerkas.id = 'lapor-kotak-berkas';
+    kotakBerkas.appendChild(buat('h4', 'text-xs font-bold text-emerald-800 uppercase tracking-wide', 'Berkas Pendukung (wajib dua-duanya)'));
+    kotakBerkas.appendChild(kberkas);
+    kartu.appendChild(kotakBerkas);
 
     f.galat = buat('p', 'hidden text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2');
     f.galat.id = 'lapor-form-galat';
@@ -480,6 +510,7 @@
 
   function tutupForm() {
     if (formAktif && formAktif.mengirim) return;
+    lepasSemuaPratinjau(formAktif);
     formAktif = null;
     el.formWadah.textContent = '';
     el.formWadah.classList.add('hidden');
@@ -494,11 +525,56 @@
     f.info.textContent = teks || '';
     f.info.classList.toggle('hidden', !teks);
   }
+  var KELAS_KOTAK = {
+    kosong: 'bg-white border-2 border-dashed border-sky-400',
+    siap: 'bg-white border-2 border-solid border-emerald-500',
+    galat: 'bg-rose-50 border-2 border-dashed border-rose-400'
+  };
+  var KELAS_TOMBOL = {
+    kosong: 'bg-sky-600 hover:bg-sky-700 text-white',
+    siap: 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-300',
+    galat: 'bg-sky-600 hover:bg-sky-700 text-white'
+  };
+  /** Rupa kotak unggah: kosong (garis putus biru), siap (garis hijau, tombol jadi "Ganti"), galat (merah). */
+  function gayaBerkas(f, k, galat) {
+    var keadaan = galat ? 'galat' : (f.berkas[k] ? 'siap' : 'kosong');
+    var kotak = f.kontrol['kotak' + k], tombolPilih = f.kontrol['tombol' + k];
+    if (!kotak || !tombolPilih) return;
+    kotak.className = 'rounded-xl p-3 flex flex-col gap-2 ' + KELAS_KOTAK[keadaan];
+    tombolPilih.className = 'cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-semibold transition focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-sky-500 ' + KELAS_TOMBOL[keadaan];
+    f.kontrol['teksTombol' + k].textContent = (keadaan === 'siap' ? 'Ganti ' : 'Pilih / Ambil ') + BERKAS.filter(function (b) { return b[0] === k; })[0][1];
+  }
+  function lepasPratinjau(f, k) {
+    var wadah = f.kontrol['pratinjau' + k];
+    if (f.urlPratinjau && f.urlPratinjau[k]) { try { URL.revokeObjectURL(f.urlPratinjau[k]); } catch (_e) { /* abaikan */ } f.urlPratinjau[k] = null; }
+    if (wadah) { wadah.textContent = ''; wadah.classList.add('hidden'); }
+  }
+  function lepasSemuaPratinjau(f) { if (f) BERKAS.forEach(function (b) { lepasPratinjau(f, b[0]); }); }
+  /** Gambar kecil dari berkas yang akan dikirim (PDF: tanda "PDF"), supaya petugas yakin foto yang dipilih benar. */
+  function tampilPratinjau(f, k, file, mime) {
+    lepasPratinjau(f, k);
+    var wadah = f.kontrol['pratinjau' + k];
+    if (!wadah) return;
+    wadah.classList.remove('hidden');
+    if (mime === 'application/pdf' || mime === 'image/heic' || mime === 'image/heif') {
+      wadah.appendChild(buat('div', 'inline-block px-3 py-2 rounded-lg bg-slate-100 text-xs font-bold text-slate-600', mime === 'application/pdf' ? 'PDF' : 'FOTO HEIC'));
+      return;
+    }
+    var url = URL.createObjectURL(file);
+    (f.urlPratinjau = f.urlPratinjau || {})[k] = url;
+    var gambar = buat('img', 'max-h-28 rounded-lg border border-slate-200 object-contain bg-slate-50');
+    gambar.alt = 'Pratinjau ' + k;
+    gambar.src = url;
+    wadah.appendChild(gambar);
+  }
   function statusBerkas(f, k, teks, galat) {
     var p = f.kontrol['file' + k];
     p.textContent = teks || '';
     p.classList.toggle('text-rose-700', !!galat);
-    p.classList.toggle('text-slate-500', !galat);
+    p.classList.toggle('font-semibold', !!galat);
+    p.classList.toggle('text-slate-600', !galat);
+    if (!f.berkas[k]) lepasPratinjau(f, k);
+    gayaBerkas(f, k, galat);
   }
   function perbaruiKirim(f) {
     if (f !== formAktif) return;
@@ -542,6 +618,7 @@
       }
       f.berkas[k] = { file: hasil, mime: mimeAkhir };
       statusBerkas(f, k, (hasil.name || 'berkas') + ' · ' + ukuranTeks(hasil.size) + ' · siap dikirim', false);
+      tampilPratinjau(f, k, hasil, mimeAkhir);
     }).catch(function () {
       if (f === formAktif && nomor === f.nomor[k]) { statusBerkas(f, k, 'Berkas tidak bisa dibaca. Pilih berkas lain.', true); input.value = ''; }
     }).then(function () { f.memproses--; perbaruiKirim(f); });
@@ -611,6 +688,7 @@
         f.mengirim = false;
         if (res && res.sukses) {
           toast(res.pesan || 'Laporan tersimpan.', 'sukses');
+          lepasSemuaPratinjau(f);
           if (f === formAktif) { formAktif = null; el.formWadah.textContent = ''; el.formWadah.classList.add('hidden'); el.bulan.disabled = false; }
           if (el.akar) { hasilPeriksa(null); el.nik.value = ''; }
         } else {
@@ -641,6 +719,7 @@
   /** Kosongkan layar dan semua data (dipanggil saat keluar/ganti akun): isi tidak boleh tersisa di DOM untuk pengguna berikutnya. */
   function kosongkan() {
     urutanKonteks++; urutanRetur++; urutanLaporan++; urutanPeriksa++;
+    lepasSemuaPratinjau(formAktif);
     konteks = null; bulan = ''; dataRetur = null; dataLaporan = null; formAktif = null; tokenDipakai = '';
     if (el.wadah) el.wadah.textContent = '';
     el = {};

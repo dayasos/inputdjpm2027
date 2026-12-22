@@ -137,6 +137,8 @@ try {
   await tungguSampai("!!document.getElementById('lapor-form')", "formulir terbuka");
   cek("NIK sah: formulir terbuka dengan data penerima, pelapor terisi dari profil, Nama pada Rekening terisi", await tampil("lapor-form") && await js("document.getElementById('lapor-form').textContent.includes('WARGA SATU') && document.getElementById('lapor-pelapor').value === 'PETUGAS UJI' && document.getElementById('lapor-jabatan').value === 'Staf Kecamatan' && document.getElementById('lapor-nama-rekening').value === 'WARGA SATU'"));
   cek("  Rekening Baru tersembunyi sebelum jenis dipilih; pilihan bulan dikunci", !(await tampil("lapor-rekening-baru")) && await js("document.getElementById('lapor-bulan').disabled === true"));
+  cek("Bingkai berwarna: Data Penerima (biru), Isian Perbaikan (kuning), Berkas Pendukung (hijau), masing-masing berjudul", await js("(() => { const t = (id, k, j) => { const e = document.getElementById(id); return !!e && e.classList.contains(k) && e.textContent.includes(j); }; return t('lapor-kotak-penerima', 'border-sky-300', 'Data Penerima') && t('lapor-kotak-isian', 'border-amber-300', 'Isian Perbaikan') && t('lapor-kotak-berkas', 'border-emerald-300', 'Berkas Pendukung'); })()"));
+  cek("Unggah jelas: tiap berkas = kotak bergaris putus biru dengan tombol besar 'Pilih / Ambil Foto ...' (input berkas ada di dalam tombol)", await js("(() => ['ktp', 'buku_rekening'].every((k) => { const kt = document.getElementById('lapor-kotak-' + k); const l = kt && kt.querySelector('label'); const i = document.getElementById('lapor-file-' + k); return !!l && l.contains(i) && /Pilih \\/ Ambil Foto/.test(l.textContent) && kt.classList.contains('border-dashed') && kt.classList.contains('border-sky-400') && l.getBoundingClientRect().height >= 36 && l.classList.contains('bg-sky-600'); }))()"));
   await foto("djpm_lapor_form.png");
 
   // Validasi
@@ -158,11 +160,13 @@ try {
   await pilihBerkas("lapor-file-ktp", fPdfBesar);
   await tungguSampai("document.getElementById('lapor-status-ktp').textContent.includes('melebihi 2 MB')", "PDF besar ditolak");
   cek("PDF 2,5 MB ditolak (melebihi 2 MB)", (await teks("lapor-status-ktp")).includes("melebihi 2 MB"));
+  cek("  kotak berwarna merah (garis putus), tombol kembali 'Pilih / Ambil', tanpa pratinjau", await js("(() => { const kt = document.getElementById('lapor-kotak-ktp'); return kt.classList.contains('border-rose-400') && /^Pilih \\/ Ambil/.test(kt.querySelector('label').textContent.trim()) && !kt.querySelector('img'); })()"));
   await pilihBerkas("lapor-file-ktp", fKtp);
   await tungguSampai("document.getElementById('lapor-status-ktp').textContent.includes('siap dikirim')", "KTP siap");
   await pilihBerkas("lapor-file-buku_rekening", fBuku);
   await tungguSampai("document.getElementById('lapor-status-buku_rekening').textContent.includes('siap dikirim')", "buku siap");
   cek("Foto KTP dan Buku Rekening diterima ('siap dikirim')", true);
+  cek("  setelah dipilih: kotak jadi garis hijau, tombol berubah 'Ganti ...', pratinjau gambar tampil", await js("(() => ['ktp', 'buku_rekening'].every((k) => { const kt = document.getElementById('lapor-kotak-' + k); const l = kt.querySelector('label'); return kt.classList.contains('border-emerald-500') && kt.classList.contains('border-solid') && /^Ganti /.test(l.textContent.trim()) && !!kt.querySelector('img') && kt.querySelector('img').naturalWidth > 0; }))()"));
   cek("Formulir terbuka dihitung 'sedang diisi' (pembaruan aplikasi tidak memuat ulang halaman diam-diam)", await js("typeof formSedangDiisi === 'function' && formSedangDiisi() === true"));
 
   // Foto besar TANPA tipe berkas (sebagian galeri Android): tetap dikecilkan, bukan ditolak
