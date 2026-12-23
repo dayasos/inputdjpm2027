@@ -91,6 +91,10 @@
     el.segarkan = tombol('Muat ulang', GARIS, function () { muatKonteks(true); });
     el.segarkan.id = 'lapor-segarkan';
     barisBulan.appendChild(el.segarkan);
+    el.reset = tombol('Reset', GARIS, resetHalaman);
+    el.reset.id = 'lapor-reset';
+    el.reset.title = 'Kosongkan kolom Cari NIK, pencarian, pilihan tampilan, dan formulir yang terbuka. Laporan yang sudah dikirim dan pilihan bulan tidak berubah.';
+    barisBulan.appendChild(el.reset);
     akar.appendChild(barisBulan);
 
     el.pesanUtama = buat('p', 'hidden text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-3');
@@ -524,6 +528,32 @@
     w.appendChild(kartu);
     w.scrollIntoView({ block: 'start', behavior: 'smooth' });
     jenis.focus({ preventScroll: true });
+  }
+
+  // Tombol Reset: kembalikan halaman ke keadaan bersih (NIK, pencarian, centang, hasil periksa, formulir). Tidak menyentuh data di server,
+  // dan pilihan bulan dibiarkan (bulan menentukan data yang tampil, bukan isian).
+  function resetHalaman() {
+    if (formAktif && formAktif.mengirim) { toast('Laporan sedang dikirim. Tunggu sampai selesai.', 'peringatan'); return; }
+    var token = tokenDipakai;
+    function bersihkan() {
+      if (!el.akar || dataPengguna.token !== token || (formAktif && formAktif.mengirim)) return;
+      urutanPeriksa++;                 // jawaban Cari NIK yang masih ditunggu menjadi basi (tidak boleh membuka formulir sesudah Reset)
+      pulihkanTombol(el.periksa);
+      el.nik.value = '';
+      hasilPeriksa(null);
+      el.cari.value = '';
+      el.tampilSudah.checked = false;
+      tutupForm();
+      gambarRetur();
+      // Selalu beri tanda: bila kolom sudah kosong, tanpa pemberitahuan klik Reset terasa tidak berbuat apa-apa (pelajaran dari "Muat ulang").
+      toast('Halaman Lapor Retur dikosongkan.' + (bulan ? ' Bulan ' + bulan + ' tetap dipilih.' : ''), 'info');
+    }
+    if (!formAktif) { bersihkan(); return; }
+    konfirmasiAksi({
+      judul: 'Reset halaman?',
+      pesan: 'Formulir laporan yang sedang terbuka akan ditutup dan isiannya, termasuk foto yang sudah dipilih, dibuang. Laporan yang sudah dikirim tidak berubah.',
+      tipe: 'warning', teksKonfirmasi: 'Reset'
+    }).then(function (ya) { if (ya) bersihkan(); });
   }
 
   function tutupForm() {

@@ -20,6 +20,7 @@ let peran = "UTAMA";
 let sudahLapor = false;       // setelah simpan berhasil: penerima 1 berstatus sudah dilaporkan
 let gagalSimpan = null;       // bila diisi: jawaban simpan dibuat gagal
 let gagalkanBaca = false;     // putuskan daftarReturWilayahSaya/daftarLaporReturSaya (uji Muat ulang saat sinyal putus)
+let tundaPeriksa = 0;          // ms: memperlambat jawaban periksaNikLaporRetur (uji Reset saat Cari NIK masih ditunggu)
 let tundaKonteks = 0;          // ms: memperlambat jawaban getKonteksLaporRetur (uji tombol Muat ulang)
 let tundaSkripLapor = 0;      // ms: memperlambat pemuatan app-lapor-retur.js (uji Keluar saat skrip masih dimuat)
 const CORS = [{ name: "Access-Control-Allow-Origin", value: "*" }, { name: "Access-Control-Allow-Headers", value: "*" }, { name: "Access-Control-Allow-Methods", value: "*" }];
@@ -65,6 +66,7 @@ async function dialihkan(p) {
   aksi.push(a);
   if (gagalkanBaca && (a === "daftarReturWilayahSaya" || a === "daftarLaporReturSaya")) { await kirim("Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }); return; }
   const hasil = jawab(a, args);
+  if (a === "periksaNikLaporRetur" && tundaPeriksa) { const ms = tundaPeriksa; tundaPeriksa = 0; await tidur(ms); }
   if (a === "getKonteksLaporRetur" && tundaKonteks) { const ms = tundaKonteks; tundaKonteks = 0; await tidur(ms); }
   await kirim("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 200, responseHeaders: [...CORS, { name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ result: hasil })).toString("base64") });
 }
@@ -249,6 +251,43 @@ try {
   await tungguSampai("document.querySelectorAll('#lapor-tabel-laporan tbody tr').length === 0", "laporan hilang setelah batal");
   cek("Formulir tertutup: tidak lagi dihitung 'sedang diisi'", await js("formSedangDiisi() === false"));
   cek("Batalkan: server menerima id laporan, daftar laporan kosong lagi dan WARGA SATU kembali bisa dilaporkan", kirimanBatal.length === 1 && kirimanBatal[0][0] === 1 && await js("document.getElementById('lapor-tabel-retur').textContent.includes('WARGA SATU')"));
+
+  // Tombol Reset
+  const kosongSemua = "document.getElementById('lapor-nik').value === '' && document.getElementById('lapor-cari').value === '' && document.getElementById('lapor-tampil-sudah').checked === false && document.getElementById('lapor-hasil-periksa').classList.contains('hidden')";
+  cek("Tombol Reset ada di samping 'Muat ulang'", await tampil("lapor-reset") && (await teks("lapor-reset")).trim() === "Reset");
+  await js("(() => { document.getElementById('lapor-nik').value = '123'; document.getElementById('lapor-periksa').click(); const c = document.getElementById('lapor-cari'); c.value = 'WARGA'; c.dispatchEvent(new Event('input')); const t = document.getElementById('lapor-tampil-sudah'); t.checked = true; t.dispatchEvent(new Event('change')); return true; })()");
+  cek("  (prasyarat) kolom terisi: NIK, pencarian, centang, pesan 'NIK harus 16 digit'", !(await js(kosongSemua)));
+  const dialogSebelum = await js("document.getElementById('modal-konfirm-btn-ya').getBoundingClientRect().width > 0");
+  await js("document.getElementById('toast-container').textContent = ''; true");
+  await js("document.getElementById('lapor-reset').click(); true");
+  await tidur(300);
+  cek("  Reset memberi pemberitahuan 'Halaman Lapor Retur dikosongkan. Bulan MARET tetap dipilih.'", (await teks("toast-container")).includes("Halaman Lapor Retur dikosongkan. Bulan MARET tetap dipilih."), await teks("toast-container"));
+  cek("Reset tanpa formulir terbuka: langsung bersih (tanpa dialog), semua kolom kosong, daftar retur kembali penuh", !dialogSebelum && !(await js("document.getElementById('modal-konfirm-btn-ya').getBoundingClientRect().width > 0")) && await js(kosongSemua) && await js("document.querySelectorAll('#lapor-tabel-retur tbody tr').length") === 2);
+  cek("  pilihan bulan tidak berubah", await js("document.getElementById('lapor-bulan').value") === "MARET");
+
+  await js("(() => { const i = document.getElementById('lapor-nik'); i.value = '9990000000000001'; document.getElementById('lapor-periksa').click(); return true; })()");
+  await tungguSampai("!!document.getElementById('lapor-form')", "formulir untuk uji Reset");
+  await pilihBerkas("lapor-file-ktp", fKtp);
+  await tungguSampai("document.getElementById('lapor-status-ktp').textContent.includes('siap dikirim')", "KTP siap (uji Reset)");
+  const kirimanSebelumReset = kirimanSimpan.length;
+  await js("document.getElementById('lapor-reset').click(); true");
+  await tungguSampai("document.getElementById('modal-konfirm-btn-ya').getBoundingClientRect().width > 0", "dialog Reset");
+  cek("Reset dengan formulir terbuka: dialog konfirmasi tampil (tombol 'Reset')", (await teks("modal-konfirm-teks-ya")) === "Reset" && await tampil("lapor-form"));
+  await js("document.getElementById('modal-konfirm-btn-batal').click(); true");
+  await tidur(400);
+  cek("  menekan Batal: formulir dan foto tetap ada, NIK tetap terisi", await tampil("lapor-form") && (await teks("lapor-status-ktp")).includes("siap dikirim") && await js("document.getElementById('lapor-nik').value") === "9990000000000001");
+  await js("document.getElementById('lapor-reset').click(); true");
+  await tungguSampai("document.getElementById('modal-konfirm-btn-ya').getBoundingClientRect().width > 0", "dialog Reset 2");
+  await js("document.getElementById('modal-konfirm-btn-ya').click(); true");
+  await tungguSampai("!document.getElementById('lapor-form')", "formulir tertutup oleh Reset");
+  cek("  menekan Reset: formulir tertutup, kolom kosong, pilihan bulan aktif lagi, tidak dihitung 'sedang diisi', tidak ada yang terkirim", await js(kosongSemua) && await js("document.getElementById('lapor-bulan').disabled === false && formSedangDiisi() === false") && kirimanSimpan.length === kirimanSebelumReset);
+
+  tundaPeriksa = 1200;
+  await js("(() => { document.getElementById('lapor-nik').value = '9990000000000001'; document.getElementById('lapor-periksa').click(); return true; })()");
+  await tidur(300);
+  await js("document.getElementById('lapor-reset').click(); true");
+  await tidur(1800);
+  cek("Reset saat Cari NIK masih ditunggu: jawaban terlambat TIDAK membuka formulir, tombol Periksa pulih, kolom tetap kosong", !(await js("!!document.getElementById('lapor-form')")) && await js("document.getElementById('lapor-periksa').disabled === false") && await js(kosongSemua), await js("document.getElementById('lapor-periksa').textContent"));
 
   // Ponsel
   await kirim("Emulation.setDeviceMetricsOverride", { width: 375, height: 800, deviceScaleFactor: 1, mobile: true });
