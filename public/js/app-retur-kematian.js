@@ -1,6 +1,7 @@
 // Tab "Retur & Kematian" -- kode BARU. Menggantikan tombol lama yang membuka aplikasi Retur terpisah lewat SSO.
 // Isinya bertab (dibuat satu per satu): "Import Excel" (khusus Admin Utama; olah Excel retur dari bank -> Data Retur bulanan; modul
-// app-retur-bulanan.js) dan "Lapor Retur" (Admin Utama, Kecamatan, Kemenag; MUI dan Verifikator TIDAK; modul app-lapor-retur.js).
+// app-retur-bulanan.js), "Lapor Retur" (Admin Utama, Kecamatan, Kemenag; MUI dan Verifikator TIDAK; modul app-lapor-retur.js) dan
+// "Lapor Kematian & Tidak Aktif" (peran yang sama; modul app-lapor-kematian.js).
 // Dimuat malas lewat SKRIP_PER_PERAN (UTAMA) dan SKRIP_LAPOR_RETUR (Kecamatan/Kemenag) di app-pesan-periode.js; panelnya dibuat di sini
 // supaya index.html tidak bertambah baris. Tombolnya bawaan khusus Admin Utama (kelas utama-show); untuk peran yang diizinkan, kelas itu
 // dicabut di sini (tanpa membangun ulang CSS) dan dipasang lagi saat keluar/ganti ke peran yang tidak diizinkan.
@@ -18,12 +19,13 @@
   // [kunci, judul, warna]. Keputusan user: tiap tab punya warna SENDIRI (berbeda dari tab lain); kolom isian di halamannya ikut warna itu.
   // Tab baru nanti: pilih warna yang belum dipakai (mis. orange, fuchsia, cyan) dan tambahkan kelasnya di WARNA_TAB di bawah
   // (tulis lengkap, jangan dirangkai, agar terbaca oleh pembangun CSS Tailwind).
-  var TAB_DALAM = [['import', 'Import Excel', 'violet'], ['lapor', 'Lapor Retur', 'teal']];
+  var TAB_DALAM = [['import', 'Import Excel', 'violet'], ['lapor', 'Lapor Retur', 'teal'], ['kematian', 'Lapor Kematian & Tidak Aktif', 'orange']];
   var ADMIN_SAJA = { import: true };   // tab yang hanya untuk Admin Utama
   var PERAN_DITOLAK = ['MUI', 'VERIFIKATOR'];   // keputusan user (K1): MUI melapor lewat akun Kecamatan wilayah tugasnya
   var WARNA_TAB = {
     violet: { aktif: ['bg-violet-600', 'text-white', 'border-violet-600', 'shadow-sm'], diam: ['bg-violet-50', 'text-violet-700', 'border-violet-200', 'hover:bg-violet-100'] },
-    teal: { aktif: ['bg-teal-600', 'text-white', 'border-teal-600', 'shadow-sm'], diam: ['bg-teal-50', 'text-teal-700', 'border-teal-200', 'hover:bg-teal-100'] }
+    teal: { aktif: ['bg-teal-600', 'text-white', 'border-teal-600', 'shadow-sm'], diam: ['bg-teal-50', 'text-teal-700', 'border-teal-200', 'hover:bg-teal-100'] },
+    orange: { aktif: ['bg-orange-600', 'text-white', 'border-orange-600', 'shadow-sm'], diam: ['bg-orange-50', 'text-orange-700', 'border-orange-200', 'hover:bg-orange-100'] }
   };
   var PENUTUP_KELOLA = ['nonaktifkanTabKelolaUser', 'nonaktifkanTabKelolaData', 'nonaktifkanTabKelolaIbadah'];
 
@@ -59,7 +61,7 @@
       tab.title = peranUtama() ? 'Retur & Kematian (Admin Utama)' : 'Retur & Kematian';
     }
     var sub = el('retur-subjudul');
-    if (sub) sub.textContent = peranUtama() ? 'Khusus Admin Utama dan petugas yang berwenang.' : 'Laporkan penerima yang berstatus retur untuk perbaikan rekening.';
+    if (sub) sub.textContent = peranUtama() ? 'Khusus Admin Utama dan petugas yang berwenang.' : 'Laporkan penerima yang berstatus retur, atau yang meninggal dunia / tidak aktif lagi.';
     TAB_DALAM.forEach(function (t) {
       var b = el('retur-tab-' + t[0]);
       if (b) b.classList.toggle('hidden', !tabBoleh(t[0]));
@@ -110,6 +112,7 @@
   try { VERSI = ((document.currentScript && /[?&]v=([^&]+)/.exec(document.currentScript.src)) || [])[1] || ''; } catch (_e) { VERSI = ''; }
   var memuatImport = false;
   var memuatLapor = false;
+  var memuatKematian = false;
   var tabDalamAktif = TAB_DALAM[0][0];
 
   function bukaImport() {
@@ -140,11 +143,25 @@
     document.head.appendChild(sk);
   }
 
+  function bukaKematian() {
+    var wadah = el('retur-isi-kematian');
+    if (!wadah) return;
+    if (window.djpmLaporKematian) { window.djpmLaporKematian.buka(wadah); return; }
+    if (memuatKematian) return;
+    memuatKematian = true;
+    wadah.textContent = 'Memuat...';
+    var sk = document.createElement('script');
+    sk.src = '/js/app-lapor-kematian.js' + (VERSI ? '?v=' + VERSI : '');
+    sk.onload = function () { memuatKematian = false; wadah.textContent = ''; if (window.djpmLaporKematian && masihDibuka('kematian')) window.djpmLaporKematian.buka(wadah); };
+    sk.onerror = function () { memuatKematian = false; sk.remove(); wadah.textContent = 'Gagal memuat halaman Lapor Kematian & Tidak Aktif. Periksa koneksi, lalu klik tombolnya lagi.'; };
+    document.head.appendChild(sk);
+  }
+
   // Skrip modul selesai dimuat: bangun layarnya hanya bila tab itu MASIH dibuka oleh akun yang berhak (bisa saja sudah Keluar atau pindah
   // tab selama skrip dimuat). Kalau tidak, layar dibangun saat tab dibuka lagi.
   function masihDibuka(nama) { return peranBoleh() && tabBoleh(nama) && tabDalamAktif === nama && !!panel && !panel.classList.contains('hidden'); }
 
-  var BUKA_TAB = { import: bukaImport, lapor: bukaLapor };
+  var BUKA_TAB = { import: bukaImport, lapor: bukaLapor, kematian: bukaKematian };
 
   function bukaTabDalam(nama) {
     if (!TAB_DALAM.some(function (t) { return t[0] === nama; }) || !tabBoleh(nama)) return;
@@ -201,7 +218,7 @@
       var sidik = sidikAkun();
       if (sidik !== sidikTerakhir) {   // keluar/ganti akun/peran: isi lama tidak boleh tersisa
         sidikTerakhir = sidik; tutup(); tabDalamAktif = pertamaBoleh();
-        ['djpmLaporRetur', 'djpmReturBulanan'].forEach(function (m) { if (window[m] && typeof window[m].kosongkan === 'function') window[m].kosongkan(); });
+        ['djpmLaporRetur', 'djpmLaporKematian', 'djpmReturBulanan'].forEach(function (m) { if (window[m] && typeof window[m].kosongkan === 'function') window[m].kosongkan(); });
       }
       sinkronPeran();
       if (!peranBoleh()) tutup();

@@ -11,7 +11,7 @@ export interface HasilGasDrive {
   sukses: boolean;
   pesan?: string;
   sudahTiada?: boolean;
-  // Lapor Retur (simpanBerkasLaporRetur / buangBerkasLaporRetur)
+  // Lapor Retur (simpanBerkasLaporRetur / buangBerkasLaporRetur) dan Lapor Kematian (simpanBerkasLaporKematian / buangBerkasLaporKematian)
   folderId?: string;
   link?: Record<string, string>;
   jumlah?: number;
@@ -45,6 +45,15 @@ export function panggilGasCadangan(konteks: { namaBerkas: string; dataBase64: st
 // (gas/cadangan-retur/Kode.gs). Dua berkas ±2 MB butuh waktu lebih lama dari aksi hapus: batas waktu 25 dtk, tetap < 58 dtk klien (2 percobaan).
 export function panggilGasLaporRetur(
   aksi: "simpanBerkasLaporRetur" | "buangBerkasLaporRetur",
+  konteks: Record<string, unknown>,
+): Promise<HasilGasDrive> {
+  return panggilGas("GAS_CADANGAN_URL", "GAS_CADANGAN_SECRET", aksi, konteks, 25_000);
+}
+
+// Dokumen Lapor Kematian & Tidak Aktif (satu berkas, maks. 2 MB) ke subfolder "LAPOR KEMATIAN" di folder induk Lapor Retur (K8),
+// proyek Apps Script yang sama. Batas waktu sama dengan Lapor Retur.
+export function panggilGasLaporKematian(
+  aksi: "simpanBerkasLaporKematian" | "buangBerkasLaporKematian",
   konteks: Record<string, unknown>,
 ): Promise<HasilGasDrive> {
   return panggilGas("GAS_CADANGAN_URL", "GAS_CADANGAN_SECRET", aksi, konteks, 25_000);

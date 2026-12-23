@@ -331,9 +331,9 @@ const MUTATION_INVALIDATIONS = {
   // Verifikasi ulang: koreksi status mengubah data penerima (dan data_detail bila turun dari Memenuhi Syarat)
   simpanHasilUlang: ['penerima', 'penerima_detail', 'dashboard', 'data_detail', 'riwayat'],
   batalkanKoreksiUlang: ['penerima', 'penerima_detail', 'dashboard', 'data_detail', 'riwayat'],
-  // Retur: laporan status/aktivasi kembali mengubah data_detail.status (dibaca Data Detail & Pembayaran).
-  statusSimpanLaporan: ['data_detail'],
-  statusAktivasiKembali: ['data_detail'],
+  // Lapor Kematian & Tidak Aktif: laporan / Aktifkan Kembali mengubah data_detail.status (dibaca Data Detail & Pembayaran).
+  simpanLaporKematian: ['data_detail'],
+  aktifkanKembaliPenerima: ['data_detail'],
   simpanKuota: ['kuota', 'dashboard'],
   setInputKecKem: ['setelan'],
   // Timer periode input: jadwal & status periode ada di domain 'setelan'.
@@ -436,7 +436,8 @@ const AKSI_BACA_AMAN_DIRETRY = new Set([
   'ambilStatusPeriode', // alias statusInputKecKem TANPA cache: jam server selalu segar
   'ambilDetailBatchPembayaran',
   'pratinjauReturBulanan', 'daftarReturBulanan', 'ambilReturBulanan',
-  'getKonteksLaporRetur', 'daftarReturWilayahSaya', 'periksaNikLaporRetur', 'daftarLaporReturSaya', // Retur & Kematian > Lapor Retur: SELECT murni (domains/laporRetur.ts); simpan/batalkan TIDAK diulang otomatis // Retur & Kematian > Import Excel: SELECT murni (domains/returBulanan.ts)
+  'getKonteksLaporRetur', 'daftarReturWilayahSaya', 'periksaNikLaporRetur', 'daftarLaporReturSaya', // Retur & Kematian > Lapor Retur: SELECT murni (domains/laporRetur.ts); simpan/batalkan TIDAK diulang otomatis
+  'getKonteksLaporKematian', 'periksaNikLaporKematian', 'daftarLaporKematian', // Retur & Kematian > Lapor Kematian: SELECT murni (domains/laporKematian.ts); simpan/aktifkan kembali TIDAK diulang otomatis
   'getDaftarBerkasTidakLengkapUntukWA',
   'getAgregatVerifikasi', // agregat hasil kerja verifikator: SELECT murni, tanpa cache SWR (domains/agregatVerifikasi.ts)
   'getRingkasanVerifikasiSaya', // badge verifikator: SELECT murni (domains/verifikasi.ts)

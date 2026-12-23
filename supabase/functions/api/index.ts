@@ -38,7 +38,6 @@ import {
 } from "./domains/penerima.ts";
 import { eksporDataKeSpreadsheet } from "./domains/ekspor.ts";
 import { ambilDataDetail } from "./domains/dataDetail.ts";
-import { statusAktivasiKembali, statusCariPenerima, statusPilihan, statusRekap, statusSimpanLaporan, statusUnduhExcelRekap } from "./domains/statusPenerima.ts";
 import {
   konfirmasiUploadBerkas,
   mintaUrlUploadBerkas,
@@ -61,6 +60,8 @@ import {
 import { ambilReturBulanan, cadangkanReturBulanan, daftarReturBulanan, hapusReturBulanan, pratinjauReturBulanan, simpanReturBulanan } from "./domains/returBulanan.ts";
 // Lapor Retur (Retur & Kematian): Admin Utama, Kecamatan, Kemenag (MUI dan Verifikator ditolak di domains/laporRetur.ts + gerbang)
 import { batalkanLaporRetur, daftarLaporReturSaya, daftarReturWilayahSaya, getKonteksLaporRetur, periksaNikLaporRetur, simpanLaporRetur } from "./domains/laporRetur.ts";
+// Lapor Kematian & Tidak Aktif (plans/plan-lapor-kematian.md). Menggantikan aksi lama status* (domains/statusPenerima.ts, dihapus: celah T-2).
+import { aktifkanKembaliPenerima, daftarLaporKematian, getKonteksLaporKematian, periksaNikLaporKematian, simpanLaporKematian } from "./domains/laporKematian.ts";
 import { ambilDataTahunHakAkses, ambilRiwayatEdit, ambilTahunTersedia } from "./domains/riwayat.ts";
 import { getDashboardProgresVerifikasi } from "./domains/dashboard.ts";
 import { getAgregatVerifikasi, unduhRekapLemburVerifikasi } from "./domains/agregatVerifikasi.ts";
@@ -173,12 +174,6 @@ const ALLOWED: Record<string, Handler> = {
   simpanCatatanRekomendasiMui,
   simpanResponAdminMui,
   ambilDataDetail,
-  statusPilihan,
-  statusCariPenerima,
-  statusSimpanLaporan,
-  statusAktivasiKembali,
-  statusRekap,
-  statusUnduhExcelRekap,
   mintaUrlUploadBerkas,
   konfirmasiUploadBerkas,
   ambilTahunTersedia,
@@ -267,6 +262,11 @@ const ALLOWED: Record<string, Handler> = {
   simpanLaporRetur,
   daftarLaporReturSaya,
   batalkanLaporRetur,
+  getKonteksLaporKematian,
+  periksaNikLaporKematian,
+  simpanLaporKematian,
+  daftarLaporKematian,
+  aktifkanKembaliPenerima,
   buatBatchPembayaran,
   ambilDaftarBatchPembayaran,
   ambilDataExcelBatch,

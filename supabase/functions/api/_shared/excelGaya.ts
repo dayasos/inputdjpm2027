@@ -76,7 +76,8 @@ export function terapkanFormatUang(ws: any, barisAwal: number, barisAkhir: numbe
   }
 }
 
-// Dipindah dari domains/returAdmin.ts (modul Retur terintegrasi dihapus). Dipakai domains/statusPenerima.ts.
+// Dipindah dari domains/returAdmin.ts (modul Retur terintegrasi dihapus). Pemakai terakhirnya (domains/statusPenerima.ts) dihapus 2026-12-23;
+// dibiarkan sebagai pembantu umum (Excel Lapor Kematian dibuat di BROWSER, pelajaran HTTP 546 di Pembayaran).
 // deno-lint-ignore no-explicit-any
 export async function susunExcelBase64(namaSheet: string, header: string[], baris: any[][], lebar: number[], warnaHeader: string, kolomTeks: number[]) {
   const ExcelJS = await muatExcelJS();

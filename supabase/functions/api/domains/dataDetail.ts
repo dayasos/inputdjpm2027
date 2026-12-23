@@ -18,9 +18,9 @@ import { formatTanggalDDMMYYYY, formatTanggalWaktuWIB, tentukanTglStatusDataDeta
 // yang menampilkan REKAP seluruh penerima berstatus "Memenuhi Syarat" yang bisa diakses user,
 // dipakai sebagai sumber proses Pembayaran di luar aplikasi ini.
 //
-// `status`/`tgl_status` pada tabel `data_detail` SENGAJA tidak pernah ditulis di sini setelah
-// baris dibuat (selalu default 'AKTIF') — itu wewenang Aplikasi Retur begitu nanti tersambung
-// ke database yang sama.
+// `status`/`tgl_status` pada tabel `data_detail` diubah oleh Lapor Kematian & Tidak Aktif (domains/laporKematian.ts); di sini
+// TIDAK pernah diubah pada baris yang sudah ada. Hanya saat baris DIBUAT: default 'AKTIF', kecuali penerima itu punya laporan
+// NONAKTIF terakhir (mis. baris dibuat ulang setelah Memenuhi Syarat -> BTL -> Memenuhi Syarat) -> status/tgl_status laporan itu dipakai lagi.
 //
 // Kolom "Tgl Status" yang TAMPIL mengikuti Tanggal SK Wali Kota (Tools > Tanggal SK) untuk baris
 // berstatus AKTIF tahun aktif -- dihitung saat membaca (lihat tentukanTglStatusDataDetail di
@@ -252,15 +252,34 @@ export async function pastikanDataDetailTersinkron(tahun: number): Promise<void>
         tahun, penerima_id, nama, nik, jenis_kelamin, tempat_lahir, tanggal_lahir,
         alamat, layanan, tempat_tugas, alamat_tugas, kecamatan, kelurahan, nama_rekening,
         nomor_rekening, kantor_cabang, no_kontak, status_bpjs_tk, umur,
-        kecamatan_domisili, kelurahan_domisili, rumah_ibadah_id
+        kecamatan_domisili, kelurahan_domisili, rumah_ibadah_id,
+        status, tgl_status
       )
       select
         p.tahun, p.id, p.nama, p.nik, p.jenis_kelamin, p.tempat_lahir, p.tanggal_lahir,
         p.alamat, p.layanan, p.tempat_tugas, p.alamat_tugas, p.kecamatan, p.kelurahan,
         p.nama_rekening, p.nomor_rekening, p.kantor_cabang, p.no_kontak, p.status_bpjs_tk, p.umur,
-        p.kecamatan_domisili, p.kelurahan_domisili, p.rumah_ibadah_id
+        p.kecamatan_domisili, p.kelurahan_domisili, p.rumah_ibadah_id,
+        -- Lapor Kematian & Tidak Aktif (tambalan T-1): baris yang DIBUAT ULANG (mis. Memenuhi Syarat -> BTL -> Memenuhi Syarat; sweep di atas
+        -- mengarsipkan lalu baris dibuat lagi) tidak boleh kembali AKTIF bila laporan terakhir penerima ini NONAKTIF. Dihitung di perintah INSERT
+        -- yang sama (tanpa jeda di mana baris sempat tampil AKTIF bagi Pembayaran). Laporan terakhir AKTIVASI atau tidak ada laporan = AKTIF.
+        coalesce(l.status_laporan, 'AKTIF'),
+        coalesce(l.tgl_status, now())
       from penerima p
+      left join lateral (
+        select x.status_laporan, (x.tanggal::timestamp at time zone 'Asia/Jakarta') as tgl_status
+        from status_penerima_laporan x
+        where x.tahun = p.tahun and x.penerima_id = p.id and x.jenis = 'NONAKTIF'
+          and not exists (
+            select 1 from status_penerima_laporan y
+            where y.tahun = x.tahun and y.penerima_id = x.penerima_id
+              and y.id > x.id   -- "terakhir" = id terbesar (diambil di bawah kunci baris data_detail; dibuat_at = awal transaksi, bisa terbalik)
+          )
+      ) l on true
       where p.tahun = ${tahunDiminta} and p.status_verifikasi in ${sql(STATUS_LOLOS_DATA_DETAIL)}
+        -- Hanya penerima yang BELUM punya baris (sama dengan pemeriksaan adaYangKurang di atas): laporan tidak diperiksa untuk ±13 ribu baris
+        -- yang toh dilewati ON CONFLICT. ON CONFLICT tetap menjaga bila dua sinkron berjalan bersamaan.
+        and not exists (select 1 from data_detail d where d.tahun = p.tahun and d.penerima_id = p.id)
       on conflict (tahun, penerima_id) do nothing
     `;
   }

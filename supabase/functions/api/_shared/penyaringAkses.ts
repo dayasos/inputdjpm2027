@@ -7,7 +7,7 @@ import {
 } from "./akses.ts";
 
 // Dipindah dari domains/retur.ts (modul Retur terintegrasi dihapus; Retur memakai aplikasi terpisah).
-// Dipakai domains/statusPenerima.ts. Hak akses baris = fungsi bersama `lolosAksesBarisLihatData`
+// Dipakai domains/laporRetur.ts dan domains/laporKematian.ts. Hak akses baris = fungsi bersama `lolosAksesBarisLihatData`
 // (kecamatan / kelurahan terkunci / layanan Kemenag / sub-filter GSM), sama persis dengan "Lihat Data" --
 // jangan menulis ulang aturan akses di sini.
 

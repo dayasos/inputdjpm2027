@@ -176,6 +176,7 @@ test("Kelola Data: mengubah kolom lain (nama) TIDAK menyentuh tautan", async () 
 // ============================== (5) pembuat data_detail ==============================
 test("Pembuat data_detail menyalin rumah_ibadah_id dari penerima (kabel sumber)", () => {
   const src = fs.readFileSync(path.join(akar, "supabase/functions/api/domains/dataDetail.ts"), "utf8");
-  assert.match(src, /kecamatan_domisili, kelurahan_domisili, rumah_ibadah_id\s*\)/);
+  // Daftar kolom INSERT berakhir "..., rumah_ibadah_id, status, tgl_status" sejak tambalan T-1 Lapor Kematian (2026-12-23).
+  assert.match(src, /kecamatan_domisili, kelurahan_domisili, rumah_ibadah_id(,\s*status, tgl_status)?\s*\)/);
   assert.match(src, /p\.kecamatan_domisili, p\.kelurahan_domisili, p\.rumah_ibadah_id/);
 });

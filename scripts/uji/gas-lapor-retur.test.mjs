@@ -21,7 +21,8 @@ const berkas = (ktp = JPEG, buku = PDF, mimeKtp = "image/jpeg", mimeBuku = "appl
 });
 const dasar = (o = {}) => ({ bulan: "MEI", kecamatan: "Medan Area", nama: "Warga Satu", nik: NIK, kode: "ABCD1234EF", berkas: berkas(), ...o });
 
-// ---------- Drive tiruan: pohon folder dan berkas ----------
+// ---------- Drive tiruan: pohon folder dan berkas (PESIMISTIS sejak 2026-12-23: pencarian nama dan daftar berkas IKUT mengembalikan item di Sampah,
+// seperti yang mungkin terjadi di DriveApp asli) ----------
 function bangun({ aksesAkar = "PRIVATE", gagalBuatKe = 0 } = {}) {
   let urut = 0, buatKe = 0;
   const jejak = [];
@@ -33,12 +34,12 @@ function bangun({ aksesAkar = "PRIVATE", gagalBuatKe = 0 } = {}) {
       getId() { return this.id; }, getName() { return this.nama; }, isTrashed() { return this.sampah; },
       getSharingAccess() { return this.akses; }, getDateCreated() { return { getTime: () => this.dibuatPada }; },
       getParents() { const l = this.induk ? [this.induk] : []; let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
-      getFoldersByName(n) { const l = this.anak.filter((x) => x.nama === n && !x.sampah); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
+      getFoldersByName(n) { const l = this.anak.filter((x) => x.nama === n); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
       createFolder(n) { const x = Folder(n, this); this.anak.push(x); jejak.push("folder " + n); return x; },
-      getFiles() { const l = this.berkas.filter((x) => !x.sampah); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
+      getFiles() { const l = this.berkas.slice(); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
       createFile(blob) {
         if (gagalBuatKe && ++buatKe === gagalBuatKe) throw new Error("Drive penuh");
-        const x = { nama: blob.nama, mime: blob.mime, bytes: blob.bytes, sampah: false, getName() { return this.nama; }, getUrl() { return "https://drive.example/" + this.nama; },
+        const x = { nama: blob.nama, mime: blob.mime, bytes: blob.bytes, sampah: false, isTrashed() { return this.sampah; }, getName() { return this.nama; }, getUrl() { return "https://drive.example/" + this.nama; },
           setTrashed(v) { this.sampah = v; jejak.push("buang " + this.nama); },
           setSharing() { throw new Error("berkas TIDAK boleh dibagikan"); } };
         this.berkas.push(x); jejak.push("buat " + blob.nama); return x;
@@ -110,7 +111,7 @@ test("dua folder kembar akibat balapan: dipakai yang TERTUA", () => {
   assert.equal(kembar.anak.length, 0);
 });
 
-test("laporan LAIN untuk NIK yang sama (kode berbeda) TIDAK menimpa berkas laporan pertama; kode SAMA diulang menggantikan (tidak menggandakan)", () => {
+test("laporan LAIN untuk NIK yang sama (kode berbeda) TIDAK menimpa berkas laporan pertama; kode SAMA diulang DIPAKAI ULANG (tidak menggandakan)", () => {
   const g = bangun();
   g.simpan(dasar({ kode: "KODEPERTAMA" }));
   g.simpan(dasar({ kode: "KODEKEDUA00", berkas: berkas(PNG, PDF, "image/png", "application/pdf") }));
@@ -192,6 +193,86 @@ test("gagal saat menulis berkas KEDUA: berkas pertama dibuang kembali (tidak ada
   assert.equal(g.nyalaKunci.aktif, false);
 });
 
+test("kode SAMA diulang (server mengulang; percobaan pertama bisa masih berjalan): kedua berkas DIPAKAI ULANG -- tidak dibuat ulang, tidak pernah dibuang", () => {
+  const g = bangun();
+  const a = g.simpan(dasar());
+  const b = g.simpan(dasar());
+  assert.equal(b.sukses, true);
+  assert.deepEqual(b.link, a.link);
+  assert.equal(b.folderId, a.folderId);
+  assert.equal(g.jejak.filter((j) => j.startsWith("buat ")).length, 2, "hanya 2 berkas dibuat (oleh permintaan pertama)");
+  assert.ok(!g.jejak.some((j) => j.startsWith("buang ")), g.jejak.join(" | "));
+});
+
+test("sebagian sudah ada (KTP dari percobaan sebelumnya): KTP dipakai ulang, BUKU dibuat; bila BUKU GAGAL, KTP yang dipakai ulang TIDAK dibuang", () => {
+  const g = bangun({ gagalBuatKe: 3 });
+  g.simpan(dasar());                                                        // buat ke-1 (KTP) & ke-2 (BUKU)
+  const orang = folderOrangnya(g);
+  orang.berkas.find((x) => x.nama.startsWith("BUKU_")).sampah = true;      // BUKU hilang
+  const h = g.simpan(dasar());                                              // KTP dipakai ulang; buat ke-3 (BUKU) gagal
+  assert.equal(h.sukses, false);
+  assert.match(h.pesan, /Drive penuh/);
+  assert.deepEqual(namaBerkas(orang), ["KTP_ABCD1234EF.jpg"], "KTP (milik percobaan lain) tetap utuh");
+  // tanpa kegagalan: KTP dipakai ulang, BUKU dibuat baru
+  const g2 = bangun();
+  const a = g2.simpan(dasar());
+  const o2 = folderOrangnya(g2);
+  o2.berkas.find((x) => x.nama.startsWith("BUKU_")).sampah = true;
+  const b = g2.simpan(dasar());
+  assert.equal(b.sukses, true);
+  assert.equal(b.link.KTP, a.link.KTP);
+  assert.deepEqual(namaBerkas(o2), ["BUKU_REKENING_ABCD1234EF.pdf", "KTP_ABCD1234EF.jpg"]);
+});
+
+test("Sampah tidak pernah dipakai: folder bulan / kecamatan / penerima di Sampah dilewati (dibuat baru); berkas berkode sama di Sampah tidak dipakai ulang", () => {
+  const g = bangun();
+  const meiSampah = g.akar.createFolder("MEI"); meiSampah.sampah = true;      // lebih TUA
+  const h = g.simpan(dasar());
+  assert.equal(h.sukses, true);
+  const orang = g.semuaFolder.get(h.folderId);
+  assert.notEqual(orang.induk.induk.id, meiSampah.id);
+  assert.equal(meiSampah.anak.length, 0);
+  orang.induk.sampah = true;                                                // kecamatan ke Sampah
+  const h2 = g.simpan(dasar({ kode: "KODE000002" }));
+  assert.notEqual(g.semuaFolder.get(h2.folderId).induk.id, orang.induk.id);
+  const o2 = g.semuaFolder.get(h2.folderId);
+  o2.sampah = true;                                                         // folder penerima ke Sampah
+  const h3 = g.simpan(dasar({ kode: "KODE000003" }));
+  assert.notEqual(h3.folderId, o2.id);
+  const o3 = g.semuaFolder.get(h3.folderId);
+  o3.berkas.forEach((x) => { x.sampah = true; });                           // kedua berkas ke Sampah
+  const h4 = g.simpan(dasar({ kode: "KODE000003" }));
+  assert.equal(h4.sukses, true);
+  assert.deepEqual(namaBerkas(o3), ["BUKU_REKENING_KODE000003.pdf", "KTP_KODE000003.jpg"], "dibuat baru");
+  assert.equal(o3.berkas.length, 4);
+});
+
+test("privasi SELURUH rantai: folder bulan / kecamatan / penerima dibagikan untuk umum -> ditolak (pesan sama seperti akar), tidak ada berkas ditulis", () => {
+  for (const tingkat of [0, 1, 2]) {
+    for (const akses of ["ANYONE", "ANYONE_WITH_LINK"]) {
+      const g = bangun();
+      g.simpan(dasar({ kode: "SIAPKAN001" }));
+      const orang = folderOrangnya(g);
+      [orang.induk.induk, orang.induk, orang][tingkat].akses = akses;
+      const sebelum = orang.berkas.length;
+      const h = g.simpan(dasar({ kode: "KODEBARU01" }));
+      assert.equal(h.sukses, false, tingkat + " " + akses);
+      assert.equal(h.pesan, "Folder Lapor Retur terbuka untuk siapa saja yang punya tautan. Ubah aksesnya menjadi Dibatasi, lalu coba lagi.");
+      assert.equal(orang.berkas.length, sebelum);
+    }
+  }
+});
+
+test("buang: berkas yang SUDAH di Sampah tidak dihitung lagi; kembar akibat balapan ikut dibuang", () => {
+  const g = bangun();
+  const h = g.simpan(dasar());
+  const orang = folderOrangnya(g);
+  const tiru = (nama, sampah) => ({ nama, sampah, isTrashed() { return this.sampah; }, getName() { return this.nama; }, setTrashed(v) { this.sampah = v; } });
+  orang.berkas.push(tiru("KTP_ABCD1234EF.jpg", false), tiru("KTP_ABCD1234EF.jpg", true));
+  assert.deepEqual(g.buang({ folderId: h.folderId, kode: "ABCD1234EF" }), { sukses: true, jumlah: 3 });
+  assert.deepEqual(namaBerkas(orang), []);
+});
+
 // ---------- buang ----------
 test("buang: hanya berkas bertanda kode itu yang ke Sampah; laporan lain untuk NIK yang sama utuh", () => {
   const g = bangun();
@@ -235,7 +316,7 @@ test("buang: folder yang BUKAN turunan akar Lapor Retur ditolak (tidak boleh men
   // buat folder yatim langsung lewat tiruan: gunakan createFolder pada folder yatim
   const yatim = Object.assign(Object.create(null), kosong, { id: "YATIM", nama: "BERKAS LAIN", induk: null, anak: [], berkas: [], sampah: false });
   g2.semuaFolder.set("YATIM", yatim);
-  yatim.berkas.push({ nama: "KTP_KODEKEDUA00.jpg", sampah: false, getName() { return this.nama; }, setTrashed(v) { this.sampah = v; } });
+  yatim.berkas.push({ nama: "KTP_KODEKEDUA00.jpg", sampah: false, isTrashed() { return this.sampah; }, getName() { return this.nama; }, setTrashed(v) { this.sampah = v; } });
   const h = g2.buang({ folderId: "YATIM", kode: "KODEKEDUA00" });
   assert.equal(h.sukses, false);
   assert.match(h.pesan, /tidak valid/);
