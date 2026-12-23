@@ -138,11 +138,6 @@
     el.formWadah.id = 'kematian-form-wadah';
     el.isi.appendChild(el.formWadah);
 
-    // Kartu Aktifkan Kembali (Admin Utama)
-    el.aktifWadah = buat('div', 'hidden');
-    el.aktifWadah.id = 'kematian-aktif-wadah';
-    el.isi.appendChild(el.aktifWadah);
-
     // Daftar laporan
     var bagian = buat('div', 'space-y-2');
     bagian.appendChild(buat('h3', 'text-sm font-bold text-slate-800', 'Laporan Status Penerima'));
@@ -163,6 +158,11 @@
     el.tabel.id = 'kematian-tabel';
     bagian.appendChild(el.tabel);
     el.isi.appendChild(bagian);
+
+    // Kartu Aktifkan Kembali (Admin Utama) -- di BAWAH daftar laporan (permintaan user 2026-12-23)
+    el.aktifWadah = buat('div', 'hidden');
+    el.aktifWadah.id = 'kematian-aktif-wadah';
+    el.isi.appendChild(el.aktifWadah);
 
     wadah.appendChild(akar);
   }

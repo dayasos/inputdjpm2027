@@ -395,6 +395,7 @@ try {
   await js("[...document.querySelectorAll('#kematian-tabel button')].find((b) => b.textContent.trim() === 'Aktifkan Kembali').click(); true");
   await tungguSampai("!!document.getElementById('kematian-aktif-form')", "kartu Aktifkan Kembali");
   cek("Klik Aktifkan Kembali: kartu terbuka menyebut nama penerima, dihitung 'sedang diisi'", (await teks("kematian-aktif-form")).includes("WARGA SATU") && await js("formSedangDiisi() === true"));
+  cek("Kartu Aktifkan Kembali berada DI BAWAH tabel daftar laporan (permintaan user 2026-12-23)", await js("(() => { const t = document.getElementById('kematian-tabel'), k = document.getElementById('kematian-aktif-form'); return !!(t.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING) && k.getBoundingClientRect().top >= t.getBoundingClientRect().bottom; })()"));
   await isi("kematian-aktif-alasan", "pendek");
   await js("document.getElementById('kematian-aktif-kirim').click(); true");
   cek("  alasan < 10 karakter: ditolak di layar, tanpa dialog dan tanpa kiriman", (await teks("kematian-aktif-galat")).includes("minimal 10 karakter") && kirimanAktif.length === 0 && !(await dialogTampil()));
