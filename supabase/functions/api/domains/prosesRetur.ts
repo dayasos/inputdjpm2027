@@ -261,7 +261,7 @@ export async function daftarProsesRetur(token: string, bulan: unknown) {
   try {
     if (!(await bulanSudahDiimpor(b))) return { sukses: false, pesan: `Data retur bulan ${b} belum diimpor.` };
     const rows = await sql`
-      select l.id, l.nik, l.nama_penerima, l.layanan, l.kecamatan, l.kelurahan, l.rekening_lama, l.nama_rekening_bank, l.jenis_perbaikan,
+      select l.id, l.nik, l.nama_rekening, l.nama_penerima, l.layanan, l.kecamatan, l.kelurahan, l.rekening_lama, l.nama_rekening_bank, l.jenis_perbaikan,
              l.rekening_baru, l.nama_pada_rekening, l.keterangan, l.nama_pelapor, l.jabatan_pelapor, l.status, l.perbaikan_id, l.perbaikan_ke,
              l.kendala, l.catatan_admin, l.status_oleh, l.status_at, l.berkas_ktp_url, l.berkas_buku_url, l.dibuat_at, l.bulan,
              d.penerima_id, d.nomor_rekening as rek_sekarang, d.nama_rekening as nama_rek_sekarang, d.status as status_penerima, d.layanan as layanan_sekarang,
@@ -308,7 +308,7 @@ export async function daftarProsesRetur(token: string, bulan: unknown) {
         })
         : [];
       return {
-        id: Number(r.id), nik: t(r.nik), nama: t(r.nama_penerima), layanan: t(r.layanan), kecamatan: t(r.kecamatan), kelurahan: t(r.kelurahan),
+        id: Number(r.id), nik: t(r.nik), nama: t(r.nama_rekening), namaPenerima: t(r.nama_penerima), layanan: t(r.layanan), kecamatan: t(r.kecamatan), kelurahan: t(r.kelurahan),
         jenisPerbaikan: t(r.jenis_perbaikan), rekeningLama: t(r.rekening_lama), rekeningBaru: t(r.rekening_baru),
         rekeningSekarang: t(r.rek_sekarang), namaRekeningSekarang: t(r.nama_rek_sekarang), namaRekeningBank: t(r.nama_rekening_bank),
         namaPadaRekening: t(r.nama_pada_rekening), keterangan: t(r.keterangan), pelapor: t(r.nama_pelapor), jabatanPelapor: t(r.jabatan_pelapor),
@@ -373,9 +373,9 @@ export async function rekapProsesRetur(token: string, bulan: unknown) {
   try {
     if (!(await bulanSudahDiimpor(b))) return { sukses: false, pesan: `Data retur bulan ${b} belum diimpor.` };
     const laporan = await sql`
-      select l.id, l.nik, l.nama_penerima, l.layanan, l.kecamatan, l.kelurahan, l.jenis_perbaikan, l.status, l.perbaikan_ke, l.kendala, l.catatan_admin,
+      select l.id, l.nik, l.nama_rekening, l.layanan, l.kecamatan, l.kelurahan, l.jenis_perbaikan, l.status, l.perbaikan_ke, l.kendala, l.catatan_admin,
              l.nama_pelapor, l.dibuat_at, l.status_at
-      from lapor_retur l where l.tahun = ${TAHUN_AKTIF} and l.bulan = ${b} order by l.kecamatan, l.nama_penerima, l.id
+      from lapor_retur l where l.tahun = ${TAHUN_AKTIF} and l.bulan = ${b} order by l.kecamatan, l.nama_rekening, l.id
     `;
     const belum = await sql`
       select r.no, r.nik, r.nama_rekening_bank, r.nomor_rekening, r.layanan, r.kecamatan, r.kelurahan, r.no_kontak
@@ -387,7 +387,7 @@ export async function rekapProsesRetur(token: string, bulan: unknown) {
     return {
       sukses: true, tahun: TAHUN_AKTIF, bulan: b,
       laporan: laporan.map((r: Record<string, unknown>) => ({
-        id: Number(r.id), nik: t(r.nik), nama: t(r.nama_penerima), layanan: t(r.layanan), kecamatan: t(r.kecamatan), kelurahan: t(r.kelurahan),
+        id: Number(r.id), nik: t(r.nik), nama: t(r.nama_rekening), layanan: t(r.layanan), kecamatan: t(r.kecamatan), kelurahan: t(r.kelurahan),
         jenisPerbaikan: t(r.jenis_perbaikan), status: String(r.status), perbaikanKe: r.perbaikan_ke == null ? null : Number(r.perbaikan_ke),
         kendala: t(r.kendala), catatanAdmin: t(r.catatan_admin), pelapor: t(r.nama_pelapor),
         tanggal: formatTanggalWaktuWIB(r.dibuat_at as Date), statusAt: r.status_at ? formatTanggalWaktuWIB(r.status_at as Date) : "",
@@ -505,7 +505,7 @@ async function jalankanProses(trx: any, sesi: DataSesi, b: string, ids: number[]
   for (const l of lap) {
     const idL = Number(l.id);
     const tolak = (kode: string, alasan: string, bisa = false) =>
-      ditolak.push({ id: idL, nama: t(l.nama_penerima), nik: t(l.nik), kode, alasan, bisaDikonfirmasi: bisa });
+      ditolak.push({ id: idL, nama: t(l.nama_rekening), nik: t(l.nik), kode, alasan, bisaDikonfirmasi: bisa });
 
     const status = String(l.status);
     if (status !== "DIUSULKAN" && status !== "KENDALA") { tolak("STATUS", `Status laporan ${status}: tidak dapat diproses.`); continue; }
@@ -685,7 +685,7 @@ export async function tandaiKendalaLaporRetur(token: string, bulan: unknown, ids
     if (k === "LAINNYA" && cat.length < MIN_CATATAN_ULANG) throw new GalatProses(`Kendala LAINNYA wajib disertai catatan (minimal ${MIN_CATATAN_ULANG} karakter).`);
     // deno-lint-ignore no-explicit-any
     const h = await sql.begin(async (trx: any) => {
-      const lap = await trx`select id, status, perbaikan_id, nama_penerima, nik from lapor_retur where tahun = ${TAHUN_AKTIF} and bulan = ${b} and id in ${sql(daftar)} order by id for update`;
+      const lap = await trx`select id, status, perbaikan_id, nama_rekening, nik from lapor_retur where tahun = ${TAHUN_AKTIF} and bulan = ${b} and id in ${sql(daftar)} order by id for update`;
       const ditolak: Ditolak[] = [];
       const ada = new Set<number>(lap.map((x: Record<string, unknown>) => Number(x.id)));
       for (const id of daftar) if (!ada.has(id)) ditolak.push({ id, nama: "", nik: "", kode: "TIDAK_DITEMUKAN", alasan: "Laporan tidak ditemukan pada bulan ini.", bisaDikonfirmasi: false });
@@ -693,7 +693,7 @@ export async function tandaiKendalaLaporRetur(token: string, bulan: unknown, ids
       for (const l of lap) {
         const idL = Number(l.id);
         const status = String(l.status);
-        const tolak = (kode: string, alasan: string) => ditolak.push({ id: idL, nama: t(l.nama_penerima), nik: t(l.nik), kode, alasan, bisaDikonfirmasi: false });
+        const tolak = (kode: string, alasan: string) => ditolak.push({ id: idL, nama: t(l.nama_rekening), nik: t(l.nik), kode, alasan, bisaDikonfirmasi: false });
         if (status !== "DIUSULKAN" && status !== "DIPROSES") { tolak("STATUS", `Status laporan ${status}: tidak dapat ditandai kendala.`); continue; }
         const boleh: readonly string[] = status === "DIUSULKAN" ? KENDALA_SEBELUM_PROSES : KENDALA_SESUDAH_PROSES;
         if (!boleh.includes(k)) {
@@ -743,9 +743,9 @@ export async function tandaiDibayarLaporRetur(token: string, bulan: unknown, ids
       if (gelId) {
         const g = await trx`select id from retur_perbaikan where id = ${gelId} and tahun = ${TAHUN_AKTIF} and bulan = ${b} for update`;
         if (g.length === 0) throw new GalatProses("Gelombang tidak ditemukan pada bulan ini.");
-        lap = await trx`select id, status, nama_penerima, nik from lapor_retur where perbaikan_id = ${gelId} and status = 'DIPROSES' order by id for update`;
+        lap = await trx`select id, status, nama_rekening, nik from lapor_retur where perbaikan_id = ${gelId} and status = 'DIPROSES' order by id for update`;
       } else {
-        lap = await trx`select id, status, nama_penerima, nik from lapor_retur where tahun = ${TAHUN_AKTIF} and bulan = ${b} and id in ${sql(daftar)} order by id for update`;
+        lap = await trx`select id, status, nama_rekening, nik from lapor_retur where tahun = ${TAHUN_AKTIF} and bulan = ${b} and id in ${sql(daftar)} order by id for update`;
       }
       const ditolak: Ditolak[] = [];
       if (!gelId) {
@@ -756,7 +756,7 @@ export async function tandaiDibayarLaporRetur(token: string, bulan: unknown, ids
       for (const l of lap) {
         const idL = Number(l.id);
         if (String(l.status) !== "DIPROSES") {
-          ditolak.push({ id: idL, nama: t(l.nama_penerima), nik: t(l.nik), kode: "STATUS", alasan: `Status laporan ${l.status}: hanya laporan DIPROSES yang dapat ditandai sudah dibayarkan.`, bisaDikonfirmasi: false });
+          ditolak.push({ id: idL, nama: t(l.nama_rekening), nik: t(l.nik), kode: "STATUS", alasan: `Status laporan ${l.status}: hanya laporan DIPROSES yang dapat ditandai sudah dibayarkan.`, bisaDikonfirmasi: false });
           continue;
         }
         const u = await trx`

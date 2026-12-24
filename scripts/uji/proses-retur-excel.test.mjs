@@ -43,7 +43,7 @@ test("Bendahara: judul, 6 kolom, isi baris, NIK/rekening TEKS dengan nol di depa
   const wb = await baca(await X.susunBendahara({ bulan: "JANUARI", ke: 2 }, BARIS));
   const ws = wb.getWorksheet("IMAM MASJID");
   assert.equal(nilai(ws, 1, 1), "DAFTAR PERBAIKAN RETUR KE (2) BULAN JANUARI 2027");
-  assert.deepEqual([1, 2, 3, 4, 5, 6].map((k) => nilai(ws, 3, k)), ["NO", "NAMA PENERIMA", "NIK", "LAYANAN", "NO. REKENING", "JUMLAH DIBAYARKAN"]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((k) => nilai(ws, 3, k)), ["NO", "NAMA PADA REKENING", "NIK", "LAYANAN", "NO. REKENING", "JUMLAH DIBAYARKAN"]);
   assert.deepEqual([1, 2, 3, 4, 5, 6].map((k) => nilai(ws, 4, k)), [1, "WARGA SATU", "9990000000000001", "IMAM MASJID", "00123456789012", 300000]);
   assert.equal(typeof ws.getCell(4, 5).value, "string");
   assert.equal(ws.getCell(4, 3).numFmt, "@");   // NIK diformat TEKS (Excel tidak boleh mengubahnya jadi angka/ilmiah)
@@ -120,6 +120,7 @@ test("Rekap: 3 sheet; Laporan memuat semua laporan, NIK teks, kolom perbaikan ke
   assert.deepEqual(wb.worksheets.map((w) => w.name), ["Laporan", "Belum Diusulkan", "Per Kecamatan"]);
   const a = wb.getWorksheet("Laporan");
   assert.equal(nilai(a, 1, 1), "REKAP PROSES RETUR BULAN FEBRUARI 2027");
+  assert.deepEqual([1, 2, 3, 4].map((k) => nilai(a, 3, k)), ["NO", "TANGGAL LAPOR", "NAMA PADA REKENING", "NIK"], "judul kolom nama = NAMA PADA REKENING (pedoman 2026-12-24)");
   assert.equal(nilai(a, 4, 3), "WARGA SATU");
   assert.equal(nilai(a, 4, 9), "DIPROSES");
   assert.equal(nilai(a, 4, 10), 1);

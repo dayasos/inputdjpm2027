@@ -292,7 +292,7 @@
     if (saring.kecamatan && l.kecamatan !== saring.kecamatan) return false;
     var q = saring.cari.trim().toUpperCase();
     if (q) {
-      var isi = (l.nama + ' ' + l.nik + ' ' + l.rekeningLama + ' ' + l.rekeningBaru + ' ' + l.rekeningSekarang).toUpperCase();
+      var isi = (l.nama + ' ' + (l.namaPenerima || '') + ' ' + l.nik + ' ' + l.rekeningLama + ' ' + l.rekeningBaru + ' ' + l.rekeningSekarang).toUpperCase();   // nama rekening ATAU nama KTP
       if (isi.indexOf(q) < 0) return false;
     }
     return true;

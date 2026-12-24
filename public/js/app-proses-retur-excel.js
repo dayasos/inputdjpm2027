@@ -1,7 +1,7 @@
 // Proses Retur: penyusun Excel (Tahap 5, plans/plan-proses-retur.md bagian 10). DISUSUN DI BROWSER dengan exceljs (server hanya mengirim data;
 // menyusun berkas di Edge Function pernah melewati batas CPU, HTTP 546). Dimuat oleh app-proses-retur.js saat tombol unduh diklik.
 //  - susunBendahara: "Perbaikan Rekening Retur ke (N) BULAN 2027.xlsx": sheet REKAP di depan + satu sheet per layanan
-//    (NO, NAMA PENERIMA = nama pada rekening, NIK, LAYANAN, NO. REKENING, JUMLAH DIBAYARKAN) + baris total. Dari daftar BEKU gelombang.
+//    (NO, NAMA PADA REKENING, NIK, LAYANAN, NO. REKENING, JUMLAH DIBAYARKAN) + baris total. Dari daftar BEKU gelombang.
 //  - susunRekap: "Rekap Proses Retur BULAN 2027.xlsx": sheet Laporan, Belum Diusulkan (per kecamatan, untuk ditagih), Per Kecamatan.
 // NIK dan nomor rekening ditulis sebagai TEKS (nol di depan & digit panjang utuh). Teks dari pengguna tidak pernah menjadi rumus
 // (nilai string disimpan sebagai string, bukan formula).
@@ -120,7 +120,7 @@
       // satu sheet per layanan
       kelompok.forEach(function (g) {
         var ws = wb.addWorksheet(namaSheet(g.layanan, terpakai));
-        var kolom = ['NO', 'NAMA PENERIMA', 'NIK', 'LAYANAN', 'NO. REKENING', 'JUMLAH DIBAYARKAN'];
+        var kolom = ['NO', 'NAMA PADA REKENING', 'NIK', 'LAYANAN', 'NO. REKENING', 'JUMLAH DIBAYARKAN'];
         var lebar = [6, 36, 20, 30, 20, 20];
         if (adaKendala) { kolom.push('KETERANGAN'); lebar.push(30); }
         judulSel(ws, judul, kolom.length);
@@ -155,7 +155,7 @@
       var bulan = data.bulan;
 
       var a = wb.addWorksheet('Laporan');
-      var ka = ['NO', 'TANGGAL LAPOR', 'NAMA PENERIMA', 'NIK', 'LAYANAN', 'KECAMATAN', 'KELURAHAN', 'JENIS PERBAIKAN', 'STATUS', 'PERBAIKAN KE', 'KENDALA', 'CATATAN ADMIN', 'PELAPOR', 'TANGGAL STATUS'];
+      var ka = ['NO', 'TANGGAL LAPOR', 'NAMA PADA REKENING', 'NIK', 'LAYANAN', 'KECAMATAN', 'KELURAHAN', 'JENIS PERBAIKAN', 'STATUS', 'PERBAIKAN KE', 'KENDALA', 'CATATAN ADMIN', 'PELAPOR', 'TANGGAL STATUS'];
       judulSel(a, 'REKAP PROSES RETUR BULAN ' + bulan + ' ' + TAHUN, ka.length);
       kepala(a, 3, ka, [6, 18, 32, 20, 28, 20, 20, 28, 18, 12, 30, 30, 24, 18]);
       data.laporan.forEach(function (l, i) {

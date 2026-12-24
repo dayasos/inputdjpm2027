@@ -104,6 +104,7 @@ async function siapkan() {
   await pg.exec(baca("supabase/migrations/20261221230000_retur_bulanan.sql"));
   await pg.exec(baca("supabase/migrations/20261222120000_lapor_retur.sql"));
   await pg.exec(baca("supabase/migrations/20261224120000_proses_retur.sql"));
+  await pg.exec(baca("supabase/migrations/20261224150000_lapor_retur_nama_rekening.sql"));   // nama pada rekening (potret saat lapor)
   await pg.exec(`
     insert into retur_bulan (tahun, bulan, nama_berkas) values (2027, 'FEBRUARI', 'f.xlsx'), (2027, 'MARET', 'm.xlsx');
     insert into retur_bulan_baris (retur_bulan_id, no, nama_rekening_bank, nomor_rekening, hasil_cocok, nik, layanan, kecamatan, kelurahan) values
@@ -120,12 +121,12 @@ async function siapkan() {
   const tambah = async (nik, jenis, rb, namaPada, bulan = "FEBRUARI") => {
     const d = (await pg.query("select * from data_detail where tahun = 2027 and nik = $1", [nik])).rows[0];
     await pg.query(
-      `insert into lapor_retur (tahun, bulan, nik, data_detail_id, nama_penerima, layanan, kecamatan, kelurahan, rekening_lama, nama_rekening_bank,
+      `insert into lapor_retur (tahun, bulan, nik, data_detail_id, nama_penerima, nama_rekening, layanan, kecamatan, kelurahan, rekening_lama, nama_rekening_bank,
          jenis_perbaikan, rekening_baru, nama_pada_rekening, no_kontak, keterangan, nama_pelapor, jabatan_pelapor, pelapor_akun_id, pelapor_username,
          pelapor_role, folder_drive_id, kode_berkas, berkas_ktp_url, berkas_buku_url, status)
-       values (2027, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, '0811', 'uji', 'PETUGAS UJI', 'OPERATOR', $13, 'kec1', 'KECAMATAN', 'FOLDER-X',
+       values (2027, $1, $2, $3, $4, $15, $5, $6, $7, $8, $9, $10, $11, $12, '0811', 'uji', 'PETUGAS UJI', 'OPERATOR', $13, 'kec1', 'KECAMATAN', 'FOLDER-X',
          $14, 'https://drive.example/ktp', 'https://drive.example/buku', 'DIUSULKAN')`,
-      [bulan, nik, d.id, d.nama, d.layanan, d.kecamatan, d.kelurahan, d.nomor_rekening, d.nama + " BANK", jenis, rb, namaPada, K1, "KODE" + String(++urut).padStart(8, "0")],
+      [bulan, nik, d.id, d.nama, d.layanan, d.kecamatan, d.kelurahan, d.nomor_rekening, d.nama + " BANK", jenis, rb, namaPada, K1, "KODE" + String(++urut).padStart(8, "0"), d.nama_rekening || d.nama],
     );
   };
   await tambah(A, "REKENING SALAH", REK(91), "WARGA SATU");
@@ -734,4 +735,39 @@ test("log server TANPA NIK/nama/rekening: sukses maupun galat (mis. tabel hilang
   tanpaDataPribadi(log);
   assert.ok(log.some((x) => /prosesRetur\.proses: bulan=FEBRUARI ke=1 n=3 tolak=1 oleh utama/.test(x)), log.join("\n"));
   assert.ok(log.some((x) => /prosesRetur\.daftar /.test(x)));
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// NAMA REKENING (pedoman user 2026-12-24; plans/plan-retur-nama-rekening.md Tahap 2): semua nama laporan yang ditampilkan Proses Retur =
+// lapor_retur.nama_rekening (potret nama pada rekening saat lapor). Riwayat Edit (audit) TETAP nama penerima.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+test("NAMA REKENING: daftar, rekap (urutan kecamatan lalu nama rekening) dan semua daftar 'ditolak' memakai nama pada rekening, bukan nama penerima; Riwayat Edit tetap nama penerima", opsi, async () => {
+  const { pg } = await siapkan();
+  // Nama penerima (KTP) dan nama rekening sengaja BERBEDA dan urutan abjadnya sengaja BERLAWANAN.
+  for (const [id, ktp, rek] of [[1, "KTP A", "REK Z"], [2, "KTP B", "REK Y"], [3, "KTP C", "REK X"], [4, "KTP D", "REK W"], [5, "KTP E", "REK V"], [6, "KTP F", "REK U"]]) {
+    await pg.query("update lapor_retur set nama_penerima = $2, nama_rekening = $3 where id = $1", [id, ktp, rek]);
+  }
+  const sebutan = (x) => x.map((r) => r.nama);
+  const d = await S.daftarProsesRetur("utama", "FEBRUARI");
+  assert.equal(d.sukses, true);
+  assert.deepEqual([...sebutan(d.laporan)].sort(), ["REK U", "REK V", "REK W", "REK X", "REK Y", "REK Z"]);
+  assert.deepEqual(d.laporan.map((x) => [x.id, x.nama, x.namaPenerima]).sort((a, b) => a[0] - b[0]).slice(0, 2), [[1, "REK Z", "KTP A"], [2, "REK Y", "KTP B"]], "nama tampil = nama rekening; nama penerima dikirim terpisah (untuk pencarian)");
+  // Rekap: urut kecamatan, lalu nama pada rekening
+  const rk = await S.rekapProsesRetur("utama", "FEBRUARI");
+  assert.equal(rk.sukses, true);
+  const urutBenar = [...rk.laporan].sort((x, y) => x.kecamatan.localeCompare(y.kecamatan) || x.nama.localeCompare(y.nama));
+  assert.deepEqual(rk.laporan.map((x) => x.id), urutBenar.map((x) => x.id), "urutan rekap = kecamatan, nama pada rekening");
+  assert.ok(!JSON.stringify(rk.laporan).includes("KTP "));
+  // Daftar ditolak: rekening ganda (id 5), status salah (tandai dibayar pada laporan DIUSULKAN), kendala tak cocok
+  const r = await proses([5, 1]);
+  assert.deepEqual(r.ditolak.map((x) => [x.id, x.nama]), [[5, "REK V"]]);
+  const by = await S.tandaiDibayarLaporRetur("utama", "FEBRUARI", [4], null);
+  assert.deepEqual(by.ditolak.map((x) => [x.id, x.nama]), [[4, "REK W"]]);
+  const kd = await S.tandaiKendalaLaporRetur("utama", "FEBRUARI", [4], "REKENING TIDAK DITEMUKAN", "");
+  assert.deepEqual(kd.ditolak.map((x) => [x.id, x.nama]), [[4, "REK W"]]);
+  const kd2 = await S.tandaiKendalaLaporRetur("utama", "FEBRUARI", [2], "REKENING TIDAK DITEMUKAN", "");
+  assert.ok(!JSON.stringify(kd2).includes("KTP "));
+  // Riwayat Edit (audit): nama PENERIMA (tabel penerima), bukan nama pada rekening laporan
+  const riw = await baris(pg, "select distinct nama_penerima from riwayat_edit");
+  assert.ok(riw.length > 0 && riw.every((x) => x.nama_penerima === "WARGA SATU"), JSON.stringify(riw));
 });

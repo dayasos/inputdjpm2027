@@ -89,6 +89,7 @@ async function siapkan() {
   await pg.exec(baca("supabase/migrations/20261221230000_retur_bulanan.sql"));
   await pg.exec(baca("supabase/migrations/20261222120000_lapor_retur.sql"));
   await pg.exec(baca("supabase/migrations/20261224120000_proses_retur.sql"));
+  await pg.exec(baca("supabase/migrations/20261224150000_lapor_retur_nama_rekening.sql"));   // nama pada rekening (potret saat lapor)
   globalThis.__ujiPg = pg;
   globalThis.__ujiPanggilan = [];
   globalThis.__ujiSesi = {
@@ -216,8 +217,8 @@ test("hapus: satu bulan beserta barisnya; bulan tak dikenal atau belum ada ditol
 const NIK4 = "9990000000000004";
 const BERKAS4 = [...BERKAS, m("99900000000044", "WARGA EMPAT")];
 const laporUji = (pg, bulan, status, nik = NIK4) => pg.query(
-  `insert into lapor_retur (bulan, nik, nama_penerima, layanan, kecamatan, jenis_perbaikan, nama_pada_rekening, nama_pelapor, folder_drive_id, kode_berkas, berkas_ktp_url, berkas_buku_url, status)
-   values ($1, $2, 'WARGA EMPAT', 'BILAL JENAZAH', 'MEDAN AREA', 'REKENING SALAH', 'WARGA EMPAT', 'PETUGAS UJI', 'F', 'ABCD1234EF', 'k', 'b', $3) returning id`, [bulan, nik, status]);
+  `insert into lapor_retur (bulan, nik, nama_penerima, nama_rekening, layanan, kecamatan, jenis_perbaikan, nama_pada_rekening, nama_pelapor, folder_drive_id, kode_berkas, berkas_ktp_url, berkas_buku_url, status)
+   values ($1, $2, 'WARGA EMPAT', 'WARGA EMPAT', 'BILAL JENAZAH', 'MEDAN AREA', 'REKENING SALAH', 'WARGA EMPAT', 'PETUGAS UJI', 'F', 'ABCD1234EF', 'k', 'b', $3) returning id`, [bulan, nik, status]);
 /** Mengatur status laporan langsung lewat SQL, memenuhi batasan migrasi proses_retur (gelombang untuk DIPROSES/SUDAH DIBAYARKAN, alasan untuk KENDALA). */
 async function aturStatus(pg, id, status, kendala = "REKENING DALAM STATUS DORMAN") {
   await pg.query("insert into retur_perbaikan (tahun, bulan, ke) values (2027, 'FEBRUARI', 1) on conflict do nothing");

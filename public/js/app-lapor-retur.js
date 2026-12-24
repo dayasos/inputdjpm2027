@@ -273,7 +273,7 @@
     var cocok = dataRetur.filter(function (r) {
       if (!tampilSemua && r.laporan) return false;
       if (!kata) return true;
-      return (r.nama + ' ' + r.nik + ' ' + r.rekeningLama).toUpperCase().indexOf(kata) >= 0;
+      return (r.nama + ' ' + (r.namaPenerima || '') + ' ' + r.nik + ' ' + r.rekeningLama).toUpperCase().indexOf(kata) >= 0;   // cari lewat nama rekening ATAU nama KTP
     });
     var sudah = dataRetur.filter(function (r) { return r.laporan; }).length;
     var ringkas = dataRetur.length + ' data retur dalam akses Anda, ' + sudah + ' sudah dilaporkan.';
@@ -283,7 +283,7 @@
       el.tabelRetur.appendChild(buat('p', 'p-3 text-xs text-slate-500', dataRetur.length === 0 ? 'Tidak ada Data Retur bulan ini dalam akses Anda.' : 'Tidak ada data yang cocok. Ubah pencarian, atau centang "Tampilkan yang sudah dilaporkan".'));
       return;
     }
-    var t = bangunTabel(['Nama', 'NIK', 'Layanan', 'Kelurahan', 'Rekening Lama', 'Aksi']);
+    var t = bangunTabel(['Nama pada Rekening', 'NIK', 'Layanan', 'Kelurahan', 'Rekening Lama', 'Aksi']);
     cocok.slice(0, MAKS_TAMPIL).forEach(function (r) {
       var tr = buat('tr');
       sel(tr, r.nama, 'font-semibold');
@@ -424,7 +424,7 @@
   /** Perbarui laporan berstatus KENDALA (K10): formulir yang sama, terisi data laporan; berkas boleh dibiarkan (keduanya) atau diganti (keduanya). */
   function bukaFormPerbarui(l) {
     bukaForm({
-      nama: l.nama, nik: l.nik, layanan: l.layanan, kecamatan: l.kecamatan, kelurahan: l.kelurahan, rekeningLama: l.rekeningLama,
+      nama: l.nama, namaPenerima: l.namaPenerima, nik: l.nik, layanan: l.layanan, kecamatan: l.kecamatan, kelurahan: l.kelurahan, rekeningLama: l.rekeningLama,
       namaRekeningBank: l.namaRekeningBank, noKontak: l.noKontak,
       perbarui: { id: l.id, jenisPerbaikan: l.jenisPerbaikan, rekeningBaru: l.rekeningBaru, namaPadaRekening: l.namaPadaRekening,
         keterangan: l.keterangan, pelapor: l.pelapor, jabatanPelapor: l.jabatanPelapor, kendala: l.kendala, catatanAdmin: l.catatanAdmin }
@@ -454,7 +454,12 @@
     }
 
     var info = buat('div', 'grid grid-cols-1 sm:grid-cols-2 gap-3');
-    info.appendChild(baca('Nama', sumber.nama));
+    // Nama acuan = NAMA PADA REKENING (pedoman 2026-12-24); nama penerima (KTP) hanya keterangan bila berbeda (untuk mencocokkan Foto KTP).
+    info.appendChild(baca('Nama pada Rekening', sumber.nama));
+    if (sumber.namaPenerima && sumber.namaPenerima !== sumber.nama) {
+      var ktp = baca('Nama Penerima (KTP)', sumber.namaPenerima); ktp.id = 'lapor-nama-ktp';
+      info.appendChild(ktp);
+    }
     info.appendChild(baca('NIK', sumber.nik));
     info.appendChild(baca('Layanan', sumber.layanan));
     info.appendChild(baca('Kecamatan / Kelurahan', sumber.kecamatan + ' / ' + (sumber.kelurahan || '-')));

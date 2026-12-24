@@ -25,7 +25,7 @@ let gagalProses = null;        // bila diisi: jawaban prosesLaporRetur dibuat ga
 const L = [];
 const peringatan = (kode, pesan, bisa) => ({ kode, pesan, bisaDikonfirmasi: bisa });
 const lap = (id, nama, status, ekstra) => Object.assign({ id, nik: "99900000000000" + String(id).padStart(2, "0"), nama, layanan: "IMAM MASJID", kecamatan: id % 2 ? "MEDAN AREA" : "MEDAN KOTA", kelurahan: "KEL " + id,
-  jenisPerbaikan: "REKENING SALAH", rekeningLama: "1000000000000" + id, rekeningBaru: "9999999999999" + id, rekeningSekarang: "1000000000000" + id, namaRekeningSekarang: nama, namaRekeningBank: nama,
+  namaPenerima: "KTP " + nama, jenisPerbaikan: "REKENING SALAH", rekeningLama: "1000000000000" + id, rekeningBaru: "9999999999999" + id, rekeningSekarang: "1000000000000" + id, namaRekeningSekarang: nama, namaRekeningBank: nama,
   namaPadaRekening: nama + " BARU", keterangan: "", pelapor: "PETUGAS UJI", jabatanPelapor: "Staf", berkasKtp: "https://drive.google.com/file/d/AAA/view", berkasBuku: "https://drive.google.com/file/d/BBB/view",
   tanggal: "20-12-2026 08:00", status, perbaikanId: null, perbaikanKe: null, kendala: "", catatanAdmin: "", statusOleh: "", statusAt: "", peringatan: [], bolehProses: status === "DIUSULKAN" || status === "KENDALA" }, ekstra || {});
 function reset() {
@@ -204,6 +204,8 @@ try {
   await klikTeks("#proses-saring-status", "Semua (6)");
   await js("(() => { const c = document.getElementById('proses-cari'); c.value = 'warga dua'; c.dispatchEvent(new Event('input')); return true; })()");
   cek("Cari 'warga dua': 1 baris", await baris() === 1);
+  await js("(() => { const c = document.getElementById('proses-cari'); c.value = 'ktp warga dua'; c.dispatchEvent(new Event('input')); return true; })()");
+  cek("Cari lewat NAMA KTP ('ktp warga dua'): 1 baris (pencarian memuat nama rekening dan nama penerima)", await baris() === 1);
   await js("(() => { const c = document.getElementById('proses-cari'); c.value = ''; c.dispatchEvent(new Event('input')); const k = document.getElementById('proses-kecamatan'); k.value = 'MEDAN KOTA'; k.dispatchEvent(new Event('change')); return true; })()");
   cek("Saringan kecamatan MEDAN KOTA: hanya id genap (3 baris)", await baris() === 3);
   await js("(() => { const k = document.getElementById('proses-kecamatan'); k.value = ''; k.dispatchEvent(new Event('change')); return true; })()");

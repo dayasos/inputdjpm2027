@@ -6,6 +6,7 @@ import { resolveInstansiPengguna } from "../_shared/akses.ts";
 import { buatPenyaringAkses, BULAN } from "../_shared/penyaringAkses.ts";
 import { panggilGasLaporRetur } from "../_shared/gasDrive.ts";
 import { formatTanggalWaktuWIB } from "../_shared/tanggal.ts";
+import { namaPadaRekening } from "../_shared/namaRekening.ts";
 
 // ---------------------------------------------------------------------------
 // Lapor Retur (tab di Retur & Kematian). Rencana: plans/plan-lapor-retur.md (Tahap 3). Tabel: migrasi 20261222120000_lapor_retur.sql.
@@ -66,6 +67,8 @@ const nikBersih = (v: unknown): string => (typeof v === "string" ? v.replace(/[^
 const teks = (v: unknown, maks: number): string => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, maks);
 const teksBesar = (v: unknown, maks: number): string => teks(v, maks).toUpperCase();
 const t = (v: unknown): string => (v == null ? "" : String(v));
+/** Nama acuan penerima di Lapor Retur = NAMA PADA REKENING data penerima (pedoman user 2026-12-24); kosong/tanpa huruf -> nama penerima. */
+const namaAcuan = (p: Record<string, unknown>): string => namaPadaRekening(p.nama_rekening) ?? t(p.nama);
 
 /** Penanda "aktif" yang SAMA dengan modul Pembayaran (upper(status) like '%AKTIF%' and not like '%TIDAK%'); status kosong = tidak aktif. */
 const statusAktif = (status: unknown): boolean => {
@@ -114,7 +117,7 @@ type Kelayakan =
 // deno-lint-ignore no-explicit-any
 async function periksaKelayakan(boleh: (b: Record<string, any>) => boolean, b: string, n: string): Promise<Kelayakan> {
   const d = await sql`
-    select id, nik, nama, layanan, kecamatan, kelurahan, tempat_tugas, no_kontak, status
+    select id, nik, nama, nama_rekening, layanan, kecamatan, kelurahan, tempat_tugas, no_kontak, status
     from data_detail where tahun = ${TAHUN_AKTIF} and nik = ${n} order by id limit 1
   `;
   // Di luar akses = dijawab sama seperti tidak terdaftar, TANPA nama (tidak membocorkan penerima wilayah lain).
@@ -136,7 +139,7 @@ async function periksaKelayakan(boleh: (b: Record<string, any>) => boolean, b: s
     `;
     const bulanLain = lain.map((x: Record<string, unknown>) => String(x.bulan)).sort((x: string, y: string) => BULAN.indexOf(x as never) - BULAN.indexOf(y as never));
     const tambahan = bulanLain.length > 0 ? ` (terdapat di Data Retur bulan ${bulanLain.join(", ")})` : "";
-    return { ok: false, kode: "BUKAN_DATA_RETUR", nama: t(p.nama), bulanLain, pesan: `NIK ${n} Atas Nama ${t(p.nama)} tidak termasuk sebagai Data Retur${tambahan}.` };
+    return { ok: false, kode: "BUKAN_DATA_RETUR", nama: namaAcuan(p), bulanLain, pesan: `NIK ${n} Atas Nama ${namaAcuan(p)} tidak termasuk sebagai Data Retur${tambahan}.` };
   }
   const l = await sql`
     select nama_pelapor, dibuat_at from lapor_retur
@@ -144,21 +147,22 @@ async function periksaKelayakan(boleh: (b: Record<string, any>) => boolean, b: s
   `;
   if (l.length > 0) {
     return {
-      ok: false, kode: "SUDAH_DILAPORKAN", nama: t(p.nama),
-      pesan: `NIK ${n} Atas Nama ${t(p.nama)} sudah dilaporkan pada ${formatTanggalWaktuWIB(l[0].dibuat_at)} oleh ${t(l[0].nama_pelapor)}.`,
+      ok: false, kode: "SUDAH_DILAPORKAN", nama: namaAcuan(p),
+      pesan: `NIK ${n} Atas Nama ${namaAcuan(p)} sudah dilaporkan pada ${formatTanggalWaktuWIB(l[0].dibuat_at)} oleh ${t(l[0].nama_pelapor)}.`,
     };
   }
   // Sesudah pemeriksaan "sudah dilaporkan": laporan lama milik penerima yang kemudian menjadi TIDAK AKTIF tetap terbaca sebagai sudah dilaporkan.
   if (!statusAktif(p.status)) {
     const st = t(p.status).trim() || "TIDAK AKTIF";
-    return { ok: false, kode: "TIDAK_AKTIF", nama: t(p.nama), pesan: `NIK ${n} Atas Nama ${t(p.nama)} berstatus ${st} sehingga tidak dapat dilaporkan retur.` };
+    return { ok: false, kode: "TIDAK_AKTIF", nama: namaAcuan(p), pesan: `NIK ${n} Atas Nama ${namaAcuan(p)} berstatus ${st} sehingga tidak dapat dilaporkan retur.` };
   }
   return { ok: true, penerima: p, retur: { nomorRekening: t(r[0].nomor_rekening), namaRekeningBank: t(r[0].nama_rekening_bank) } };
 }
 
 const isianDari = (k: Extract<Kelayakan, { ok: true }>) => ({
   nik: t(k.penerima.nik),
-  nama: t(k.penerima.nama),
+  nama: namaAcuan(k.penerima),                 // NAMA PADA REKENING (tampil utama)
+  namaPenerima: t(k.penerima.nama),            // nama penerima/KTP (keterangan kecil di formulir; nama folder Drive)
   layanan: t(k.penerima.layanan),
   kecamatan: t(k.penerima.kecamatan),
   kelurahan: t(k.penerima.kelurahan),
@@ -207,11 +211,11 @@ export async function daftarReturWilayahSaya(token: string, bulan: unknown) {
     // Isi penerima dibaca dari data_detail SAAT INI (bukan salinan saat import), sehingga wilayah/akses selalu mutakhir.
     const rows = await sql`
       select r.no, r.nik, r.nomor_rekening, r.nama_rekening_bank,
-             d.nama, d.layanan, d.kecamatan, d.kelurahan, d.tempat_tugas, d.no_kontak, d.status
+             d.nama, d.nama_rekening, d.layanan, d.kecamatan, d.kelurahan, d.tempat_tugas, d.no_kontak, d.status
       from retur_bulan h
       join retur_bulan_baris r on r.retur_bulan_id = h.id and r.hasil_cocok = 'COCOK'
       join lateral (
-        select nama, layanan, kecamatan, kelurahan, tempat_tugas, no_kontak, status
+        select nama, nama_rekening, layanan, kecamatan, kelurahan, tempat_tugas, no_kontak, status
         from data_detail where tahun = ${TAHUN_AKTIF} and nik = r.nik order by id limit 1
       ) d on true
       where h.tahun = ${TAHUN_AKTIF} and h.bulan = ${b}
@@ -229,7 +233,8 @@ export async function daftarReturWilayahSaya(token: string, bulan: unknown) {
         no: Number(r.no),
         nik: t(r.nik),
         nikValid: /^[0-9]{16}$/.test(t(r.nik)),
-        nama: t(r.nama),
+        nama: namaAcuan(r),
+        namaPenerima: t(r.nama),
         layanan: t(r.layanan),
         kecamatan: t(r.kecamatan),
         kelurahan: t(r.kelurahan),
@@ -352,7 +357,7 @@ export async function simpanLaporRetur(token: string, isian: unknown, berkas: un
     // 5. Berkas ke Drive
     kodeBerkas = kodeBerkasBaru();
     const gas = await panggilGasLaporRetur("simpanBerkasLaporRetur", {
-      bulan: b, kecamatan: oto.kecamatan, nama: oto.nama, nik: n, kode: kodeBerkas, berkas: fotoSah,
+      bulan: b, kecamatan: oto.kecamatan, nama: oto.namaPenerima, nik: n, kode: kodeBerkas, berkas: fotoSah,   // folder Drive tetap nama penerima (isi folder = KTP)
     });
     if (!gas.sukses || !gas.folderId || !gas.link?.KTP || !gas.link?.BUKU_REKENING) {
       kodeBerkas = "";   // tidak ada berkas yang perlu dibuang (GAS sendiri membersihkan bila gagal di tengah)
@@ -364,11 +369,11 @@ export async function simpanLaporRetur(token: string, isian: unknown, berkas: un
     const dibuat = await sql.begin(async (trx: any) => {
       const baru = await trx`
         insert into lapor_retur (
-          tahun, bulan, nik, data_detail_id, nama_penerima, layanan, kecamatan, kelurahan, rekening_lama, nama_rekening_bank,
+          tahun, bulan, nik, data_detail_id, nama_penerima, nama_rekening, layanan, kecamatan, kelurahan, rekening_lama, nama_rekening_bank,
           jenis_perbaikan, rekening_baru, nama_pada_rekening, no_kontak, keterangan, nama_pelapor, jabatan_pelapor,
           pelapor_akun_id, pelapor_username, pelapor_role, folder_drive_id, kode_berkas, berkas_ktp_url, berkas_buku_url, status
         ) values (
-          ${TAHUN_AKTIF}, ${b}, ${n}, ${Number(k.penerima.id)}, ${oto.nama}, ${oto.layanan}, ${oto.kecamatan}, ${oto.kelurahan}, ${oto.rekeningLama}, ${oto.namaRekeningBank},
+          ${TAHUN_AKTIF}, ${b}, ${n}, ${Number(k.penerima.id)}, ${oto.namaPenerima}, ${oto.nama}, ${oto.layanan}, ${oto.kecamatan}, ${oto.kelurahan}, ${oto.rekeningLama}, ${oto.namaRekeningBank},
           ${jenis.kode}, ${rekeningBaru}, ${namaPadaRekening}, ${noKontak || oto.noKontak}, ${teks(x.keterangan, BATAS_KETERANGAN)}, ${namaPelapor}, ${teksBesar(x.jabatanPelapor, BATAS_NAMA)},
           ${sesi.akunId}, ${sesi.username}, ${sesi.role}, ${folderId}, ${kodeBerkas}, ${gas.link.KTP}, ${gas.link.BUKU_REKENING}, 'DIUSULKAN'
         ) returning id
@@ -408,7 +413,7 @@ export async function daftarLaporReturSaya(token: string, bulan: unknown) {
   if (!b) return { sukses: false, pesan: PESAN_BULAN };
   try {
     const rows = await sql`
-      select l.id, l.nik, l.nama_penerima, l.layanan, l.kecamatan, l.kelurahan, l.rekening_lama, l.jenis_perbaikan, l.rekening_baru,
+      select l.id, l.nik, l.nama_penerima, l.nama_rekening, l.layanan, l.kecamatan, l.kelurahan, l.rekening_lama, l.jenis_perbaikan, l.rekening_baru,
              l.nama_pada_rekening, l.no_kontak, l.keterangan, l.nama_pelapor, l.jabatan_pelapor, l.pelapor_akun_id, l.status,
              l.berkas_ktp_url, l.berkas_buku_url, l.dibuat_at, l.nama_rekening_bank, l.perbaikan_ke, l.kendala, l.catatan_admin, l.status_at,
              coalesce(d.tempat_tugas, '') as tempat_tugas,
@@ -428,7 +433,8 @@ export async function daftarLaporReturSaya(token: string, bulan: unknown) {
         return {
           id: Number(r.id),
           nik: t(r.nik),
-          nama: t(r.nama_penerima),
+          nama: t(r.nama_rekening),             // potret NAMA PADA REKENING saat lapor
+          namaPenerima: t(r.nama_penerima),
           layanan: t(r.layanan),
           kecamatan: t(r.kecamatan),
           kelurahan: t(r.kelurahan),

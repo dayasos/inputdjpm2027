@@ -310,7 +310,8 @@ test("nama tabel dan indeks baru TIDAK bentrok dengan objek di migrasi mana pun 
   }
   // versi migrasi lebih baru dari yang terakhir diterapkan di produksi (Proses Retur, 20261224004935 di produksi / 20261224120000 di berkas)
   const semua = fs.readdirSync(new URL("../../supabase/migrations/", import.meta.url)).filter((f) => f.endsWith(".sql")).sort();
-  assert.equal(semua[semua.length - 1], NAMA_MIGRASI, "migrasi ini harus yang terbaru");
+  // (bukan lagi "yang terakhir": migrasi sesudahnya, mis. 20261224150000_lapor_retur_nama_rekening, independen dari tabel Realisasi)
+  assert.ok(semua.indexOf(NAMA_MIGRASI) > semua.indexOf("20261224120000_proses_retur.sql"), "migrasi ini harus berurutan SESUDAH Proses Retur");
 });
 
 test("petunjuk PEMBATALAN di kepala migrasi benar-benar bisa dijalankan dan mengembalikan skema ke keadaan sebelum migrasi (selama kosong)", opsi, async () => {

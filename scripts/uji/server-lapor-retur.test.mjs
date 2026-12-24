@@ -46,7 +46,7 @@ async function siapkan() {
     create table public.akun (id uuid primary key, username text not null, nama_lengkap text, jabatan text, nomor_hp text);
     insert into akun values ('${U}','utama','ADMIN UJI','KEPALA','0811'), ('${K1}','kec1','PETUGAS SATU','OPERATOR','0812'),
       ('${K2}','kec2','PETUGAS DUA','OPERATOR','0813'), ('${KM}','kem','PETUGAS KEMENAG','STAF','0814'), ('${MU}','mui','PETUGAS MUI','STAF','0815');
-    create table data_detail (id bigint primary key, tahun int, nama text, nik text, layanan text, kecamatan text, kelurahan text, tempat_tugas text, no_kontak text, status text default 'AKTIF');
+    create table data_detail (id bigint primary key, tahun int, nama text, nik text, layanan text, kecamatan text, kelurahan text, tempat_tugas text, no_kontak text, status text default 'AKTIF', nama_rekening text);
     insert into data_detail values
       (1, 2027, 'WARGA SATU',   '${A}', 'BILAL JENAZAH',        'MEDAN AREA',  'KEL SATU', 'MASJID A', '0811000001'),
       (2, 2027, 'WARGA DUA',    '${B}', 'IMAM MASJID',          'MEDAN AREA',  'KEL SATU', 'MASJID B', null),
@@ -61,6 +61,7 @@ async function siapkan() {
   await pg.exec(baca("supabase/migrations/20261221230000_retur_bulanan.sql"));
   await pg.exec(baca("supabase/migrations/20261222120000_lapor_retur.sql"));
   await pg.exec(baca("supabase/migrations/20261224120000_proses_retur.sql"));   // kolom kendala/catatan_admin/perbaikan_id dipakai daftar laporan
+  await pg.exec(baca("supabase/migrations/20261224150000_lapor_retur_nama_rekening.sql"));   // nama pada rekening (potret saat lapor)
   // Data Retur FEBRUARI: A, B, C, D, E, NIK17 cocok; satu baris NAMA BERBEDA (tanpa NIK). MARET: hanya F.
   await pg.exec(`
     insert into retur_bulan (tahun, bulan, nama_berkas) values (2027, 'FEBRUARI', 'f.xlsx'), (2027, 'MARET', 'm.xlsx');
@@ -178,7 +179,7 @@ test("periksa NIK: tabel keputusan; di luar akses TANPA nama; bukan Data Retur m
   // Lolos: isian otomatis dari database.
   const ok = await S.periksaNikLaporRetur("kec1", "FEBRUARI", ` ${A.slice(0, 5)} ${A.slice(5)} `);   // spasi dibersihkan
   assert.equal(ok.boleh, true);
-  assert.deepEqual(ok.isian, { nik: A, nama: "WARGA SATU", layanan: "BILAL JENAZAH", kecamatan: "MEDAN AREA", kelurahan: "KEL SATU", noKontak: "0811000001", rekeningLama: REK_LAMA, namaRekeningBank: "WARGA SATU BANK" });
+  assert.deepEqual(ok.isian, { nik: A, nama: "WARGA SATU", namaPenerima: "WARGA SATU", layanan: "BILAL JENAZAH", kecamatan: "MEDAN AREA", kelurahan: "KEL SATU", noKontak: "0811000001", rekeningLama: REK_LAMA, namaRekeningBank: "WARGA SATU BANK" });
   // Data Ustadz (input MUI) dilaporkan Kecamatan wilayah tugasnya; Kecamatan lain tidak.
   assert.equal((await S.periksaNikLaporRetur("kec1", "FEBRUARI", D)).boleh, true);
   assert.equal((await S.periksaNikLaporRetur("kec2", "FEBRUARI", D)).kode, "DI_LUAR_AKSES");
@@ -192,8 +193,8 @@ test("simpan: laporan + log tersimpan; isian otomatis dari DATABASE (kiriman bro
   assert.equal(await jumlah(pg, "lapor_retur"), 1);
   const l = (await pg.query("select * from lapor_retur")).rows[0];
   assert.deepEqual(
-    { tahun: l.tahun, bulan: l.bulan, nik: l.nik, ddid: String(l.data_detail_id), nama: l.nama_penerima, lay: l.layanan, kec: l.kecamatan, kel: l.kelurahan, rl: l.rekening_lama, nb: l.nama_rekening_bank, st: l.status },
-    { tahun: 2027, bulan: "FEBRUARI", nik: A, ddid: "1", nama: "WARGA SATU", lay: "BILAL JENAZAH", kec: "MEDAN AREA", kel: "KEL SATU", rl: REK_LAMA, nb: "WARGA SATU BANK", st: "DIUSULKAN" },
+    { tahun: l.tahun, bulan: l.bulan, nik: l.nik, ddid: String(l.data_detail_id), nama: l.nama_penerima, namaRek: l.nama_rekening, lay: l.layanan, kec: l.kecamatan, kel: l.kelurahan, rl: l.rekening_lama, nb: l.nama_rekening_bank, st: l.status },
+    { tahun: 2027, bulan: "FEBRUARI", nik: A, ddid: "1", nama: "WARGA SATU", namaRek: "WARGA SATU", lay: "BILAL JENAZAH", kec: "MEDAN AREA", kel: "KEL SATU", rl: REK_LAMA, nb: "WARGA SATU BANK", st: "DIUSULKAN" },
   );
   assert.deepEqual(
     { jenis: l.jenis_perbaikan, rb: l.rekening_baru, npr: l.nama_pada_rekening, kontak: l.no_kontak, ket: l.keterangan, pel: l.nama_pelapor, jab: l.jabatan_pelapor, akun: l.pelapor_akun_id, user: l.pelapor_username, role: l.pelapor_role },
@@ -760,4 +761,87 @@ test("batal: laporan yang PERNAH diproses (KENDALA -> Perbarui -> DIUSULKAN, ata
   assert.equal((await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0].bolehBatal, true);
   assert.equal((await S.batalkanLaporRetur("kec1", id, "salah input")).sukses, true);
   assert.equal(gas.panggilan.filter((p) => p.aksi === "buangBerkasLaporRetur").length, 1);
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// NAMA PADA REKENING (pedoman user 2026-12-24; plans/plan-retur-nama-rekening.md Tahap 2). Nama acuan = data_detail.nama_rekening;
+// kosong / tanpa huruf -> nama penerima. Folder Drive dan riwayat edit TETAP nama penerima.
+// ---------------------------------------------------------------------------------------------------------------------------------------
+async function bedakanNama(pg) {
+  await pg.exec(`
+    update data_detail set nama = 'NAMA KTP SATU', nama_rekening = '  NAMA   DI  BUKU SATU ' where id = 1;   -- A: nama rekening (spasi berantakan)
+    update data_detail set nama = 'NAMA KTP DUA',  nama_rekening = '12500000060000' where id = 2;              -- B: angka (salah ketik) -> nama penerima
+    update data_detail set nama = 'NAMA KTP TIGA', nama_rekening = '   ' where id = 3;                          -- C: kosong -> nama penerima
+    update data_detail set nama = 'NAMA KTP EMPAT', nama_rekening = 'NAMA DI BUKU EMPAT' where id = 4;         -- D
+  `);
+}
+
+test("NAMA REKENING: daftar retur wilayah dan Cari NIK menampilkan nama pada rekening (rapi); angka/kosong -> nama penerima; nama penerima tersedia terpisah", opsi, async () => {
+  const { pg } = await siapkan();
+  await bedakanNama(pg);
+  const d = (await S.daftarReturWilayahSaya("utama", "FEBRUARI")).baris;
+  const per = (nik) => d.find((x) => x.nik === nik);
+  assert.deepEqual([per(A).nama, per(A).namaPenerima], ["NAMA DI BUKU SATU", "NAMA KTP SATU"]);
+  assert.deepEqual([per(B).nama, per(B).namaPenerima], ["NAMA KTP DUA", "NAMA KTP DUA"], "angka tidak dipakai");
+  assert.deepEqual([per(C).nama, per(C).namaPenerima], ["NAMA KTP TIGA", "NAMA KTP TIGA"], "kosong tidak dipakai");
+  assert.deepEqual([per(D).nama, per(D).namaPenerima], ["NAMA DI BUKU EMPAT", "NAMA KTP EMPAT"]);
+  const p = await S.periksaNikLaporRetur("utama", "FEBRUARI", A);
+  assert.equal(p.boleh, true);
+  assert.deepEqual([p.isian.nama, p.isian.namaPenerima], ["NAMA DI BUKU SATU", "NAMA KTP SATU"]);
+  // Pesan aturan memakai nama pada rekening: bukan Data Retur (bulan MARET), sudah dilaporkan, tidak aktif.
+  const bukan = await S.periksaNikLaporRetur("utama", "MARET", A);
+  assert.equal(bukan.kode, "BUKAN_DATA_RETUR");
+  assert.equal(bukan.nama, "NAMA DI BUKU SATU");
+  assert.match(bukan.pesan, /^NIK \d{16} Atas Nama NAMA DI BUKU SATU tidak termasuk/);
+  assert.doesNotMatch(bukan.pesan, /KTP/);
+  const sudah = await lapor("utama", ISIAN({ nik: A }));
+  assert.equal(sudah.sukses, true, sudah.pesan);
+  const ulang = await S.periksaNikLaporRetur("utama", "FEBRUARI", A);
+  assert.equal(ulang.kode, "SUDAH_DILAPORKAN");
+  assert.match(ulang.pesan, /Atas Nama NAMA DI BUKU SATU sudah dilaporkan/);
+  assert.equal(ulang.nama, "NAMA DI BUKU SATU");
+  await pg.query("update data_detail set status = 'TIDAK AKTIF' where id = 5");
+  const tidak = await S.periksaNikLaporRetur("utama", "FEBRUARI", E);
+  assert.equal(tidak.kode, "TIDAK_AKTIF");
+  assert.match(tidak.pesan, /Atas Nama WARGA LIMA berstatus/, "nama rekening kosong -> nama penerima");
+  await pg.query("update data_detail set nama_rekening = 'DI BUKU LIMA' where id = 5");
+  assert.match((await S.periksaNikLaporRetur("utama", "FEBRUARI", E)).pesan, /Atas Nama DI BUKU LIMA berstatus/);
+});
+
+test("NAMA REKENING: simpan -> potret nama rekening di lapor_retur.nama_rekening; nama_penerima tetap; folder Drive memakai NAMA PENERIMA; pesan sukses nama rekening", opsi, async () => {
+  const { pg, gas } = await siapkan();
+  await bedakanNama(pg);
+  const r = await lapor("utama", ISIAN({ nik: A }));
+  assert.equal(r.sukses, true, r.pesan);
+  assert.match(r.pesan, /NAMA DI BUKU SATU/);
+  assert.doesNotMatch(r.pesan, /KTP/);
+  const l = (await pg.query("select nama_penerima, nama_rekening, nama_pada_rekening from lapor_retur")).rows[0];
+  assert.deepEqual(l, { nama_penerima: "NAMA KTP SATU", nama_rekening: "NAMA DI BUKU SATU", nama_pada_rekening: "WARGA SATU" }, "usulan pelapor (nama_pada_rekening) tidak tercampur");
+  assert.equal(gas.panggilan[0].k.nama, "NAMA KTP SATU", "folder Drive tetap nama penerima");
+  // B: nama rekening angka -> yang disimpan nama penerima (tidak pernah kosong/angka)
+  assert.equal((await lapor("utama", ISIAN({ nik: B }))).sukses, true);
+  assert.deepEqual((await pg.query("select nama_penerima, nama_rekening from lapor_retur where nik = $1", [B])).rows[0], { nama_penerima: "NAMA KTP DUA", nama_rekening: "NAMA KTP DUA" });
+  // Potret: data penerima berubah sesudah lapor -> laporan TIDAK ikut berubah
+  await pg.query("update data_detail set nama_rekening = 'NAMA BARU SESUDAH' where id = 1");
+  assert.equal((await pg.query("select nama_rekening from lapor_retur where nik = $1", [A])).rows[0].nama_rekening, "NAMA DI BUKU SATU");
+});
+
+test("NAMA REKENING: daftar laporan memuat nama pada rekening (potret) + nama penerima; perbarui laporan TIDAK mengubah potret dan folder Drive tetap nama penerima", opsi, async () => {
+  const { pg, gas } = await siapkan();
+  await bedakanNama(pg);
+  assert.equal((await lapor("kec1", ISIAN({ nik: A }))).sukses, true);
+  const d = (await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0];
+  assert.deepEqual([d.nama, d.namaPenerima, d.namaPadaRekening], ["NAMA DI BUKU SATU", "NAMA KTP SATU", "WARGA SATU"]);
+  // KENDALA -> perbarui dengan berkas baru
+  await pg.exec(`
+    insert into retur_perbaikan (tahun, bulan, ke) values (2027, 'FEBRUARI', 1);
+    update lapor_retur set status = 'KENDALA', perbaikan_id = 1, perbaikan_ke = 1, kendala = 'REKENING DALAM STATUS DORMAN';
+    update data_detail set nama = 'NAMA KTP BARU', nama_rekening = 'NAMA REKENING BARU' where id = 1;
+  `);
+  gas.panggilan.length = 0;
+  const u = await S.perbaruiLaporRetur("kec1", 1, ISIAN({ nik: A, namaPadaRekening: "usulan baru" }), FOTO());
+  assert.equal(u.sukses, true, u.pesan);
+  assert.equal(gas.panggilan[0].k.nama, "NAMA KTP SATU", "folder mengikuti potret nama penerima saat lapor");
+  const l = (await pg.query("select nama_penerima, nama_rekening, nama_pada_rekening from lapor_retur")).rows[0];
+  assert.deepEqual(l, { nama_penerima: "NAMA KTP SATU", nama_rekening: "NAMA DI BUKU SATU", nama_pada_rekening: "USULAN BARU" });
 });
