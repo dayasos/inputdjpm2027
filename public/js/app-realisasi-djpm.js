@@ -22,7 +22,13 @@
   var urutanDaftar = 0;
   var urutanRekap = 0;
   var urutanRincian = 0;
+  var urutanUnduh = 0;
   var generasi = 0;       // naik saat layar dikosongkan (keluar/ganti akun): pekerjaan lama tidak boleh menggambar/memberi pesan lagi
+
+  // Versi skrip ini (?v=...) dipakai juga untuk memuat penyusun Excel.
+  var VERSI = '';
+  try { VERSI = ((document.currentScript && /[?&]v=([^&]+)/.exec(document.currentScript.src)) || [])[1] || ''; } catch (_e) { VERSI = ''; }
+  var modulExcel = null;  // Promise pemuatan app-realisasi-excel.js (dimuat sekali, saat unduh pertama)
 
   // ---------------------------------------------------------------- pembantu
   function buat(tag, kelas, teks) {
@@ -69,6 +75,20 @@
       s.src = '/js/vendor/exceljs.min.js?v=440';
       document.head.appendChild(s);
     });
+  }
+
+  function muatModulExcel() {
+    if (global.djpmRealisasiExcel) return Promise.resolve(global.djpmRealisasiExcel);
+    if (!modulExcel) {
+      modulExcel = new Promise(function (resolve, reject) {
+        var sk = document.createElement('script');
+        sk.src = '/js/app-realisasi-excel.js' + (VERSI ? '?v=' + VERSI : '');
+        sk.onload = function () { if (global.djpmRealisasiExcel) resolve(global.djpmRealisasiExcel); else { modulExcel = null; reject(new Error('Penyusun Excel gagal dimuat. Periksa koneksi, lalu coba lagi.')); } };
+        sk.onerror = function () { sk.remove(); modulExcel = null; reject(new Error('Penyusun Excel gagal dimuat. Periksa koneksi, lalu coba lagi.')); };
+        document.head.appendChild(sk);
+      });
+    }
+    return modulExcel;
   }
 
   function opsiBulan(select, nilai) {
@@ -469,7 +489,9 @@
         lihat.dataset.layanan = l;
         var hapus = tombol('Hapus', BAHAYA + ' ml-1', function () { hapusTersimpan(res.bulan, d, hapus); });
         hapus.dataset.layanan = l;
-        sel.appendChild(lihat); sel.appendChild(hapus);
+        var unduh = tombol('Unduh Excel', GARIS + ' ml-1', function () { unduhBuktiSalur(res.bulan, l, unduh); });
+        unduh.dataset.layanan = l;
+        sel.appendChild(lihat); sel.appendChild(unduh); sel.appendChild(hapus);
         tr.appendChild(sel);
         t.badan.appendChild(tr);
       });
@@ -521,6 +543,65 @@
     }).catch(function (e) { pulihkanTombol(btn); if (gen !== generasi) return; toastGalat(e); muatDaftar(); });
   }
 
+  // ---------------------------------------------------------------- unduh Excel
+  function unduhGalat(btn, gen, e) { pulihkanTombol(btn); if (gen === generasi) toastGalat(e); }
+
+  /** "Bukti Salur <LAYANAN> <BULAN> 2027.xlsx": isi tersimpan + pembanding usulan layanan itu. */
+  function unduhBuktiSalur(bulan, layanan, btn) {
+    var gen = generasi;
+    var nomor = ++urutanUnduh;
+    setTombolMemuat(btn, 'Menyusun...');
+    Promise.all([server('ambilRealisasiDjpm', [bulan, layanan, 'x' + nomor]), server('rekapRealisasiDjpm', [bulan, layanan, 'x' + nomor]), muatModulExcel()]).then(function (h) {
+      var ambil = h[0], rekap = h[1], X = h[2];
+      if (gen !== generasi) return null;
+      if (!ambil || !ambil.sukses) throw new Error((ambil && ambil.pesan) || 'Gagal memuat realisasi.');
+      if (!rekap || !rekap.sukses) throw new Error((rekap && rekap.pesan) || 'Gagal memuat pembanding usulan.');
+      var x = rekap.layanan.filter(function (l) { return l.layanan === layanan; })[0] || null;
+      return X.susunBuktiSalur({ bulan: ambil.bulan, layanan: ambil.layanan, kepala: ambil.kepala, baris: ambil.baris, rekap: x, daftarPembayaranAda: !!rekap.daftarPembayaranAda }).then(function (isi) {
+        if (gen !== generasi) return null;
+        X.simpanBerkas(isi, X.namaBerkasBuktiSalur(ambil.layanan, ambil.bulan));
+        pulihkanTombol(btn);
+        toast('Bukti Salur ' + ambil.layanan + ' ' + ambil.bulan + ' diunduh.', 'sukses');
+      });
+    }).catch(function (e) { unduhGalat(btn, gen, e); });
+  }
+
+  /** "Rekap Realisasi DJPM <BULAN> 2027.xlsx": rekap semua layanan + daftar selisih (rincian diambil per layanan yang punya selisih). */
+  function unduhRekapBulan(bulan, btn) {
+    var gen = generasi;
+    var nomor = ++urutanUnduh;
+    setTombolMemuat(btn, 'Menyusun...');
+    var X = null;
+    Promise.all([server('rekapRealisasiDjpm', [bulan, '', 'r' + nomor]), muatModulExcel()]).then(function (h) {
+      X = h[1];
+      var rekap = h[0];
+      if (gen !== generasi) return null;
+      if (!rekap || !rekap.sukses) throw new Error((rekap && rekap.pesan) || 'Gagal memuat rekap.');
+      var perlu = rekap.layanan.filter(function (l) { return l.diusulkanTidakTerealisasi || l.terealisasiTidakDiusulkan; });
+      // Satu permintaan per layanan yang punya selisih, berurutan (ringan bagi server).
+      var rantai = Promise.resolve();
+      perlu.forEach(function (p) {
+        rantai = rantai.then(function () {
+          if (gen !== generasi) return null;
+          return server('rekapRealisasiDjpm', [bulan, p.layanan, 'r' + nomor]).then(function (r) {
+            if (!r || !r.sukses) throw new Error((r && r.pesan) || 'Gagal memuat rincian ' + p.layanan + '.');
+            var rinci = r.layanan.filter(function (l) { return l.layanan === p.layanan; })[0];
+            if (rinci) { p.daftarDiusulkanTidakTerealisasi = rinci.daftarDiusulkanTidakTerealisasi || []; p.daftarTerealisasiTidakDiusulkan = rinci.daftarTerealisasiTidakDiusulkan || []; }
+          });
+        });
+      });
+      return rantai.then(function () {
+        if (gen !== generasi) return null;
+        return X.susunRekap({ bulan: rekap.bulan, daftarPembayaranAda: !!rekap.daftarPembayaranAda, layanan: rekap.layanan });
+      }).then(function (isi) {
+        if (!isi || gen !== generasi) return;
+        X.simpanBerkas(isi, X.namaBerkasRekap(rekap.bulan));
+        pulihkanTombol(btn);
+        toast('Rekap Realisasi DJPM ' + rekap.bulan + ' diunduh.', 'sukses');
+      });
+    }).catch(function (e) { unduhGalat(btn, gen, e); });
+  }
+
   // ---------------------------------------------------------------- rekap
   function muatRekap() {
     if (!el.rekap) return;
@@ -537,6 +618,11 @@
       if (!res || !res.sukses) { el.rekap.appendChild(buat('p', 'text-xs text-rose-700', (res && res.pesan) || 'Gagal memuat rekap.')); return; }
       if (!res.daftarPembayaranAda) el.rekap.appendChild(buat('p', 'bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg px-3 py-2 mb-2', 'Daftar Pembayaran DJPM bulan ' + res.bulan + ' belum dibuat, jadi kolom usulan kosong.'));
       if (res.layanan.length === 0) { el.rekap.appendChild(buat('p', 'text-xs text-slate-500', 'Belum ada usulan maupun realisasi untuk bulan ini.')); return; }
+      var bar = buat('div', 'flex justify-end mb-2');
+      var unduhRekap = tombol('Unduh Excel Rekap', GARIS, function () { unduhRekapBulan(res.bulan, unduhRekap); });
+      unduhRekap.id = 'realisasi-unduh-rekap';
+      bar.appendChild(unduhRekap);
+      el.rekap.appendChild(bar);
       var t = tabelDasar(['Layanan', 'Usulan', 'Realisasi', 'Selisih', 'Tidak ditemukan', 'Diusulkan, belum terealisasi', 'Terealisasi, tidak diusulkan', 'Aksi']);
       res.layanan.forEach(function (x) {
         var tr = buat('tr', x.sudahImport ? '' : 'text-slate-500');
@@ -599,7 +685,7 @@
 
   /** Kosongkan layar dan data (keluar/ganti akun; tombol Keluar tidak memuat ulang halaman): isi berkas bank tidak boleh tersisa. */
   function kosongkan() {
-    generasi++; urutan++; urutanDaftar++; urutanRekap++; urutanRincian++;
+    generasi++; urutan++; urutanDaftar++; urutanRekap++; urutanRincian++; urutanUnduh++;
     pratinjau = null; tampilan = null; layananData = [];
     if (el.wadah) el.wadah.textContent = '';
     el = {};

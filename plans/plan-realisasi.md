@@ -312,3 +312,11 @@ RLS aktif tanpa policy; revoke all from anon, authenticated.
     bersama nomor versi skrip (`npm run check-css` mengingatkannya).
   - Uji layar `scripts/uji/layar/realisasi.mjs` (server tiruan memakai aturan pencocokan ASLI): lulus semua; uji layar Retur & Kematian, Import Retur,
     Proses Retur, Lapor Retur, Lapor Kematian tetap lulus.
+- 2026-12-24: **Tahap A3 di-commit lokal (836b14c)**. **Tahap A4 dikerjakan (lokal)**: Excel.
+  - `public/js/app-realisasi-excel.js` (BARU, dimuat malas saat tombol unduh pertama diklik; disusun DI BROWSER dengan exceljs, seperti Proses Retur):
+    `susunBuktiSalur` = "Bukti Salur <LAYANAN> <BULAN> 2027.xlsx" (lembar Bukti Salur: penerima COCOK + LAYANAN BERBEDA urut kecamatan, kelurahan, nama + JUMLAH TOTAL
+    + catatan tidak ditemukan & total berkas bank; lembar Perlu Diperiksa; lembar Pembanding Usulan) dan `susunRekap` = "Rekap Realisasi DJPM <BULAN> 2027.xlsx"
+    (lembar Rekap per Layanan + TOTAL, lembar Daftar Selisih semua layanan). NIK/rekening teks; teks mirip rumus tetap teks; garis miring di nama layanan diganti '-'.
+  - Layar: tombol "Unduh Excel" per layanan di Realisasi Tersimpan dan "Unduh Excel Rekap" di rekap bulan. Bukti Salur meminta ambil + rekap layanan itu saja;
+    Rekap meminta rekap bulan lalu rincian HANYA untuk layanan yang punya selisih, berurutan. Tidak ada aksi server baru.
+  - Uji: `realisasi-excel.test.mjs` (15; membaca balik .xlsx), uji layar diperluas (unduh Bukti Salur, Rekap, tanpa daftar Pembayaran, pemuatan malas).

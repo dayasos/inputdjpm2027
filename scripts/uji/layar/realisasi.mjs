@@ -244,6 +244,44 @@ try {
   await tungguSampai("/Tersimpan - BILAL JENAZAH/.test(document.getElementById('realisasi-hasil').textContent)", "lihat tersimpan");
   cek("Lihat: baris tersimpan tampil tanpa tombol Simpan, dengan keterangan berkas dan tanggal cair", (await js("!document.getElementById('realisasi-simpan')")) && /cair 23-11-2027/.test(await teks("#realisasi-hasil")) && (await js("document.querySelectorAll('#realisasi-isi tr').length")) === 4);
 
+  // ---- unduh Excel (A4)
+  cek("Penyusun Excel TIDAK dimuat sebelum tombol unduh diklik", await js("!window.djpmRealisasiExcel"));
+  await js("window.__unduhan = []; window.__namaUnduh = ''; const asli = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__unduhan.push(b); return asli(b); }; HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__namaUnduh = this.download; return; } return HTMLElement.prototype.click.call(this); }; true");
+  const bacaUnduhan = () => js(`(async () => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await window.__unduhan.at(-1).arrayBuffer());
+    const lembar = (n) => { const w = wb.getWorksheet(n); if (!w) return null; const r = []; w.eachRow((row, i) => r.push(row.values.slice(1).map((v) => (v && typeof v === 'object' && v.richText ? v.richText.map((p) => p.text).join('') : v)))); return r; };
+    return { nama: window.__namaUnduh, lembar: wb.worksheets.map((w) => w.name), a: lembar(wb.worksheets[0].name), b: wb.worksheets[1] && lembar(wb.worksheets[1].name), c: wb.worksheets[2] && lembar(wb.worksheets[2].name) }; })()`);
+  const sebelumBs = panggilan.length;
+  await klikTombolTeks("#realisasi-daftar", "Unduh Excel");
+  await tungguSampai("window.__unduhan.length > 0 && !!window.__namaUnduh", "unduhan Bukti Salur", 80);
+  const bs = await bacaUnduhan();
+  cek("Unduh Excel (Bukti Salur): nama berkas, tiga lembar, judul dengan layanan dan bulan", bs.nama === "Bukti Salur BILAL JENAZAH OKTOBER 2027.xlsx" && bs.lembar.join("|") === "Bukti Salur|Perlu Diperiksa|Pembanding Usulan" && /BILAL JENAZAH BULAN OKTOBER 2027/.test(bs.a[0][0]), JSON.stringify(bs.lembar) + bs.nama);
+  const orangBs = bs.a.filter((r) => /^9990000/.test(String(r[2])));
+  cek("  Bukti Salur: penerima tampil dengan NIK/rekening teks utuh, nominal angka, dan JUMLAH TOTAL = jumlah nominal", orangBs.length >= 1 && orangBs.every((r) => typeof r[2] === "string" && String(r[6]).length === 14 && typeof r[7] === "number") && bs.a.some((r) => /^JUMLAH TOTAL/.test(String(r[0]))) && bs.a.find((r) => /^JUMLAH TOTAL/.test(String(r[0])))[7] === orangBs.reduce((t, r) => t + r[7], 0), JSON.stringify(bs.a));
+  cek("  Perlu Diperiksa memuat baris TIDAK DITEMUKAN (berkas uji punya baris retur DINSOS)", bs.b.some((r) => /TIDAK DITEMUKAN/.test(String(r[1]))), JSON.stringify(bs.b));
+  cek("  Pembanding Usulan memuat dua daftar dua arah", /DIUSULKAN TETAPI BELUM TEREALISASI/.test(JSON.stringify(bs.c)) && /TEREALISASI TETAPI TIDAK DIUSULKAN/.test(JSON.stringify(bs.c)), JSON.stringify(bs.c));
+  cek("  Tombol unduh pulih setelah selesai, penyusun Excel kini termuat, dan toast sukses", (await js("[...document.querySelectorAll('#realisasi-daftar button')].filter((b) => b.textContent.trim() === 'Unduh Excel' && !b.disabled).length")) >= 1 && (await js("!!window.djpmRealisasiExcel")));
+  const minta = panggilan.slice(sebelumBs).map((p) => p.a + ":" + (p.args[1] || ""));
+  cek("  Yang diminta ke server: ambil + rekap untuk layanan itu saja (bukan semua layanan)", minta.includes("ambilRealisasiDjpm:BILAL JENAZAH") && minta.includes("rekapRealisasiDjpm:BILAL JENAZAH") && !minta.some((m) => /hapus|simpan/.test(m)), minta.join(","));
+
+  const sebelumRekap = panggilan.length;
+  const nUnduh = await js("window.__unduhan.length");
+  USULAN["IMAM MASJID"] = [];   // Imam: tanpa usulan & belum diimport = tanpa selisih -> rincian TIDAK boleh diminta untuknya
+  await klik("#realisasi-unduh-rekap");
+  await tungguSampai("window.__unduhan.length > " + nUnduh + " && /^Rekap Realisasi/.test(window.__namaUnduh)", "unduhan Rekap", 80);
+  const rk = await bacaUnduhan();
+  cek("Unduh Excel Rekap: nama berkas dan dua lembar", rk.nama === "Rekap Realisasi DJPM OKTOBER 2027.xlsx" && rk.lembar.join("|") === "Rekap per Layanan|Daftar Selisih", rk.nama + rk.lembar.join("|"));
+  cek("  Rekap per layanan memuat Bilal (sudah diimport) dan Imam Masjid (belum diimport) + baris TOTAL", rk.a.some((r) => r[1] === "BILAL JENAZAH" && r[2] === "SUDAH DIIMPORT") && rk.a.some((r) => r[1] === "IMAM MASJID") && rk.a.some((r) => r[0] === "TOTAL"), JSON.stringify(rk.a));
+  cek("  Daftar Selisih memuat rincian Bilal (WARGA 4 diusulkan belum terealisasi)", rk.b.some((r) => r[1] === "BILAL JENAZAH" && /DIUSULKAN, BELUM/.test(String(r[2])) && /WARGA 4/.test(String(r[4]))), JSON.stringify(rk.b));
+  const mintaRekap = panggilan.slice(sebelumRekap).filter((p) => p.a === "rekapRealisasiDjpm").map((p) => p.args[1] || "(semua)");
+  cek("  Rincian hanya diminta untuk layanan yang punya selisih", mintaRekap.join(",") === "(semua),BILAL JENAZAH", mintaRekap.join(","));
+  USULAN["IMAM MASJID"] = [3];
+  usulanAda = false;
+  await klikTombolTeks("#realisasi-daftar", "Unduh Excel");
+  await tungguSampai("window.__unduhan.length > " + (nUnduh + 1), "unduhan tanpa daftar Pembayaran", 80);
+  const tp = await bacaUnduhan();
+  cek("  Daftar Pembayaran belum ada: Bukti Salur tetap terunduh, Pembanding Usulan memberi catatan", /belum dibuat/.test(JSON.stringify(tp.c)), JSON.stringify(tp.c));
+  usulanAda = true;
+
   // ---- ganti
   await pilihBerkas({ baris: BERKAS.slice(0, 2), total: "800,000.00" });
   await tungguSampai("document.getElementById('realisasi-hasil').classList.contains('hidden')", "pratinjau lama dibuang saat berkas diganti");
