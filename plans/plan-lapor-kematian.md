@@ -489,3 +489,19 @@ Catatan teknis:
 - Diperiksa, AMAN: invalidasi `data_detail` hanya memuat ulang modal Data Detail yang sedang terbuka (sama dengan verifikasi, jauh lebih jarang);
   modal-a11y melepas kunci gulir saat pop-up dibuang; jenis pemberitahuan dikenal; Excel tidak membuat rumus dari teks (aman dari "=...").
 - Uji: server +1 (dipotong 2.000; mutasi tertangkap), layar 65 pemeriksaan lulus (dua kali), mutasi 5/5 tertangkap. Uji penuh 1118: 2 kegagalan lama saja.
+
+**2026-12-23 — Tahap 6 TAYANG (atas izin user per langkah):**
+- Migrasi `lapor_kematian` diterapkan ke produksi lewat MCP dan diverifikasi (kolom, FK `on delete set null`, indeks, RLS, tanpa hak anon).
+- User menempel `gas/cadangan-retur/Kode.gs` ke Apps Script CADANGAN + New version (sekaligus membawa perbaikan Drive Lapor Retur).
+- Commit ebd84b0 di-push ke `main`; fungsi `api` v162 (percobaan pertama galat internal 500 Supabase, v161 tetap aktif; percobaan kedua berhasil);
+  Worker fd10700e. Aksi lama `status*` tercabut dari router (T-2 tertutup).
+- Uji nyata pada 1 penerima pilihan user: lapor MENGUNDURKAN DIRI (data_detail berubah tidak aktif) lalu Aktifkan Kembali (kembali AKTIF), BERHASIL.
+  Pembersihan atas izin: `tgl_status`/`diperbarui_at` dikembalikan ke nilai asli, 2 laporan uji dihapus, folder Drive uji dibuang user.
+- Permintaan tambahan user (LIVE): lencana Status di Lihat Data > Data Detail berwarna sama dengan tab ini (hijau aktif / merah muda tidak aktif / abu-abu kosong;
+  80ce752, versi skrip 20271232) dan kotak Aktifkan Kembali dipindah ke bawah daftar laporan (2958050, Worker ed4bcbbb, versi skrip 20271233).
+
+**2026-12-24 — Pemantauan (Tahap 7):**
+- Log fungsi `api` 24 jam sejak tayang (2026-12-23 12:40 s.d. 2026-12-24 12:39 UTC): 599 permintaan, semuanya HTTP 200; tidak ada 5xx.
+- Produksi: `status_penerima_laporan` 0 baris; data_detail 2027 = 13.044 baris, semuanya aktif (belum ada laporan sungguhan).
+- Catatan terbuka (tidak mendesak): dialog tab ini memakai lapisan `z-[9999]`, di atas toast dan layar login (`z-[500]`). Saat sesi berakhir ketika dialog
+  terbuka, layar login bisa tertutup dialog. Di tab Proses Retur hal yang sama sudah diperbaiki (`z-[460]`); tab ini bisa disamakan atas izin.

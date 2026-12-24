@@ -521,3 +521,17 @@ Temuan dan perbaikannya:
 - Tolok ukur Proses massal 200 laporan (PGlite, batas atas karena mesin DB ikut terhitung): 1.410 kueri (+-7 per laporan), +-1,1 dtk; pratinjau 9 kueri; 201 laporan ditolak. Di produksi waktu didominasi bolak-balik ke DB (Tokyo-Tokyo), perkiraan 2-5 dtk; pantau `execution_time_ms` pada Proses nyata pertama (Tahap 7).
 - Mutasi: coalesce dikembalikan, cek awal batal dihapus, bolehBatal lama, cek awal tanpa baris beku: semua tertangkap. Penjaga di WHERE saja yang dihapus lolos (penjaga balapan, setara cek awal dalam alur tunggal). Berkas dipulihkan persis.
 - Uji: server lapor-retur/proses-retur/retur-bulanan 91/91 + migrasi 22/22; layar proses-retur 63, lapor-retur 63, retur-bulanan 78, retur-kematian 33, lapor-kematian 66, semua LULUS. Suite penuh 1183 tes: 2 gagal bawaan (tanggal), 2 dilewati. `npm run build:css` dijalankan (z-[460]); `check-css` minta `?v=` CSS dinaikkan saat tayang.
+
+**Tahap 6 di-commit (2026-12-24, izin user "ya, commit"):** 0d0f0dc (23 berkas; angka panjang di perubahan diperiksa = data karangan 999/099).
+
+**Tahap 7 TAYANG (2026-12-24, izin user per langkah):**
+1. Migrasi diterapkan lewat MCP (`proses_retur`, versi produksi 20261224004935). Cek awal: hanya 2 laporan DIBATALKAN, tanpa `perbaikan_ke`, aksi log LAPOR/BATAL,
+   jadi batasan baru tidak bentrok. Verifikasi: 2 tabel (RLS aktif, tanpa hak anon/authenticated), 7 kolom, 3 batasan, 3 indeks, aksi log 9 nilai; data lama utuh.
+2. Fungsi `api` v163 (dari 0d0f0dc; `origin/main` 2958050 sudah termuat). Uji asap: permintaan tanpa kredensial ditolak normal; log sesudah deploy hanya HTTP 200.
+3. Penanda versi skrip 20271233 -> 20271234 (8 penanda + 2 berkas uji yang memeriksanya), CSS `tailwind.css?v=` 20271073 -> 20271074; commit 5d5b58d di-push ke `main`;
+   Worker c22880ce. Suite penuh 1183: hanya 2 kegagalan lama (tanggal). Berkas yang tayang dibandingkan dengan berkas lokal: SAMA.
+4. Uji lihat oleh user (akun Admin Utama, tab Proses Retur): tanpa galat. Log sesudah tayang: semua HTTP 200. Permintaan 40 dtk yang terlihat berasal dari
+   fungsi `backup-spreadsheet` (terpisah); permintaan 3-8 dtk tiap 5 menit sudah ada sebelum tayang.
+- Uji Proses sungguhan sengaja menunggu laporan nyata pertama (Proses benar-benar mengubah rekening penerima). Data Retur JANUARI dan 2 laporan uji admin (K18)
+  belum dibersihkan; tanyakan dulu ke user sebelum data bank asli diimpor.
+- Sisa: Tahap 8 pantau `execution_time_ms` dan hasil pada Proses nyata pertama; Tahap 9 (tombol Tautkan, K15) menunggu keputusan user.
