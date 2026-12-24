@@ -299,3 +299,16 @@ RLS aktif tanpa policy; revoke all from anon, authenticated.
   - Berkas: `public/js/realisasi-baca-berkas.js` (UMD murni), `_shared/realisasiCocok.ts`, `domains/realisasi.ts`, 6 aksi di `index.ts`,
     4 aksi baca di `AKSI_BACA_AMAN_DIRETRY`. Uji: `realisasi-baca-berkas.test.mjs` (12), `server-realisasi.test.mjs` (20).
   - Tolok ukur (PGlite, 13.000 penerima, berkas 2.700 baris): pratinjau 0,2 dtk, simpan 0,4 dtk, ganti 0,4 dtk, ambil 0,1 dtk, rekap 0,1 dtk.
+- 2026-12-24: **Tahap A2 di-commit lokal (d8f822c)**. **Tahap A3 dikerjakan (lokal)**: layar.
+  - `index.html`: hanya kata "Tools" -> "Pembayaran" pada tombol menu (3.560 baris, tidak bertambah).
+  - `public/js/app-realisasi.js` (BARU, dimuat malas untuk Admin Utama lewat `SKRIP_PER_PERAN`): bilah tab Pembayaran (sky) | Realisasi (emerald) dan
+    sub-tab Realisasi DJPM (emerald) | Realisasi BPJS TK (cyan; sementara pesan "menyusul"). Anak `#panel-tools` DIPINDAH (bukan disalin) ke
+    `#tools-halaman-pembayaran`, jadi id `tools-*`, onclick, dan pembaruan realtime tetap bekerja; `app-transaksi.js`/`app-core.js` tidak diubah.
+    Keluar/ganti akun: layar Realisasi dikosongkan dan kembali ke tab Pembayaran. Layar Realisasi DJPM TIDAK dimuat saat login, hanya saat tabnya dibuka.
+  - `public/js/app-realisasi-djpm.js` (BARU): kartu import (bulan, layanan dari server, tanggal cair, berkas), pratinjau (ringkasan, peringatan, tabel, saringan),
+    simpan (tanggal wajib; konfirmasi bila total berkas tak ada; dialog Ganti bila sudah ada; Simpan mati bila total tak sama), daftar tersimpan
+    (Lihat, Hapus), rekap bulan + rincian dua arah. Tombol Unduh Excel menyusul di Tahap A4.
+  - CSS Tailwind dibangun ulang (kelas emerald/cyan/sky baru) -> `public/css/tailwind.css` ikut di-commit; nomor `?v=` CSS dinaikkan SAAT TAYANG (A6),
+    bersama nomor versi skrip (`npm run check-css` mengingatkannya).
+  - Uji layar `scripts/uji/layar/realisasi.mjs` (server tiruan memakai aturan pencocokan ASLI): lulus semua; uji layar Retur & Kematian, Import Retur,
+    Proses Retur, Lapor Retur, Lapor Kematian tetap lulus.
