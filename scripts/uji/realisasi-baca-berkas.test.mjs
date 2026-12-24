@@ -56,6 +56,14 @@ test("berkas bentuk bank: baris data terbaca, 'Halaman N', judul berulang, dan '
   assert.equal(h.totalBerkas, 2400000);
   assert.deepEqual(h.totalKandidat, [2400000]);
   assert.equal(h.namaLembar, "Bukti Salur");
+  assert.equal(h.tanggalKepala, "11/23/26");   // tanggal cetak di kepala laporan, apa adanya
+});
+
+test("tanggal kepala: kosong bila tidak ada; angka di baris data/judul tidak dianggap tanggal kepala", async () => {
+  const tanpa = await baca([{ baris: [["Halaman 1"], ["BANK SUMUT"], ...BERKAS_BAIK.slice(2)] }]);
+  assert.equal(tanpa.tanggalKepala, "");
+  const dataBertanggal = await baca([{ baris: [["Halaman 1"], ["BANK SUMUT"], JUDUL, data(1, "99900000000001", "WARGA 1/2/27", "400,000.00"), TOTAL("400,000.00")] }]);
+  assert.equal(dataBertanggal.tanggalKepala, "");
 });
 
 test("baris retur: kolom Total Gaji KOSONG, jumlah hanya di Total Penghasilan -> tetap terbaca (bentuk nyata berkas asli)", async () => {

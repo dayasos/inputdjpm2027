@@ -160,6 +160,7 @@
       if (!data.daftarPembayaranAda || !x) {
         catatan(u, r++, 'Daftar Pembayaran DJPM bulan ' + data.bulan + ' belum dibuat, jadi pembanding usulan tidak tersedia.', ku.length);
       } else {
+        if (data.daftarPembayaranPer) { catatan(u, r++, 'Usulan dibaca dari daftar Pembayaran DJPM per ' + data.daftarPembayaranPer + '.', ku.length); r++; }
         var ringkas = [
           ['Usulan', x.usulan.orang, x.usulan.rupiah], ['Realisasi', x.realisasi.orang, x.realisasi.rupiah],
           ['Selisih (realisasi - usulan)', x.selisih.orang, x.selisih.rupiah], ['Tidak ditemukan (tidak dihitung)', x.tidakDitemukan.orang, x.tidakDitemukan.rupiah]
@@ -219,6 +220,7 @@
       totalBaris(a, n, ka.length);
       n += 2;
       if (!data.daftarPembayaranAda) catatan(a, n++, 'Daftar Pembayaran DJPM bulan ' + bulan + ' belum dibuat, jadi kolom usulan kosong.', ka.length);
+      if (data.daftarPembayaranAda && data.daftarPembayaranPer) catatan(a, n++, 'Usulan dibaca dari daftar Pembayaran DJPM per ' + data.daftarPembayaranPer + '.', ka.length);
       catatan(a, n++, 'Usulan = daftar Pembayaran DJPM bulan ini; realisasi = COCOK + LAYANAN BERBEDA dari berkas bank; dicocokkan lewat NIK. Baris tidak ditemukan tidak dihitung sebagai realisasi.', ka.length);
       a.views = [{ state: 'frozen', ySplit: 3 }];
       halaman(a);

@@ -106,8 +106,13 @@ async function realisasiTersimpan(db: any, bulan: string, layanan: string) {
 }
 
 async function adaDaftarPembayaran(bulan: string): Promise<boolean> {
-  const r = await sql`select 1 from pembayaran_batch where tahun = ${TAHUN_AKTIF} and bulan = ${bulan} and jenis = 'DJPM' limit 1`;
-  return r.length > 0;
+  return (await waktuDaftarPembayaran(bulan)) !== null;
+}
+
+/** Kapan daftar Pembayaran DJPM bulan itu terakhir dibuat/diperbarui (rekap ikut daftar TERBARU), atau null bila belum ada. */
+async function waktuDaftarPembayaran(bulan: string): Promise<unknown> {
+  const r = await sql`select diperbarui_at from pembayaran_batch where tahun = ${TAHUN_AKTIF} and bulan = ${bulan} and jenis = 'DJPM' limit 1`;
+  return r.length > 0 ? r[0].diperbarui_at : null;
 }
 
 type Masukan = { daftar: MasukanRealisasi[]; totalBerkas: number | null };
@@ -340,7 +345,9 @@ export async function rekapRealisasiDjpm(token: string, bulan: unknown, layananR
       const l = rapikanLayanan(r.layanan_berkas);
       if (!real.has(l)) real.set(l, new Map());
       const nik = String(r.nik);
-      real.get(l)!.set(nik, { nik, nama: String(r.nama), kecamatan: String(r.kecamatan ?? ""), kelurahan: String(r.kelurahan ?? ""), jumlah: Number(r.jumlah) });
+      // NIK yang tampil dua kali di satu berkas (transfer ganda) = satu orang, tetapi seluruh uang yang ditransfer ikut dijumlah.
+      const sudah = real.get(l)!.get(nik);
+      real.get(l)!.set(nik, sudah ? { ...sudah, jumlah: sudah.jumlah + Number(r.jumlah) } : { nik, nama: String(r.nama), kecamatan: String(r.kecamatan ?? ""), kelurahan: String(r.kelurahan ?? ""), jumlah: Number(r.jumlah) });
       bayarDi.set(nik, [...(bayarDi.get(nik) || []), l]);
     }
     const tidakDitemukan = new Map<string, { n: number; rupiah: number }>(
@@ -372,7 +379,8 @@ export async function rekapRealisasiDjpm(token: string, bulan: unknown, layananR
           : {}),
       };
     });
-    return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, daftarPembayaranAda: await adaDaftarPembayaran(b), layanan };
+    const waktuDaftar = await waktuDaftarPembayaran(b);
+    return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, daftarPembayaranAda: waktuDaftar !== null, daftarPembayaranPer: waktuDaftar, layanan };
   } catch (e) {
     return galat("rekap", e);
   }

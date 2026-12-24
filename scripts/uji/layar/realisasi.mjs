@@ -81,7 +81,7 @@ function jawab(a, argsMentah) {
       if (l === rinci) { o.daftarDiusulkanTidakTerealisasi = belum.map((x) => ({ nik: x.nik, nama: x.nama, kecamatan: x.kecamatan, kelurahan: x.kelurahan, jumlah: 400000, dibayarDi: [] })); o.daftarTerealisasiTidakDiusulkan = tanpa.map((b) => ({ nik: b.nik, nama: b.nama, kecamatan: b.kecamatan, kelurahan: b.kelurahan, jumlah: b.jumlah })); }
       return o;
     });
-    return { sukses: true, tahun: 2027, bulan, daftarPembayaranAda: usulanAda, layanan: layananRekap };
+    return { sukses: true, tahun: 2027, bulan, daftarPembayaranAda: usulanAda, daftarPembayaranPer: usulanAda ? "2027-11-02T03:04:00Z" : null, layanan: layananRekap };
   }
   return { sukses: false, pesan: "aksi tak dikenal" };
 }
@@ -135,6 +135,7 @@ async function pilihBerkas({ baris, total, nama = "Bukti Salur Oktober Bilal Jen
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Bukti Salur Oktober Bilal Jenaz');
     ws.getCell('A1').value = 'Halaman 1';
+    ws.getCell('E2').value = ': rpt-UM020600 : 11/23/27 12:00 AM Hal 1 dari 3';
     ws.getRow(3).values = ['No', 'NIP', 'No Rekening', 'Nama Penerima Gaji', 'Kode Instansi', 'Kode Bendahara Total Penghasilan', 'Total Potongan', '', 'Total Gaji'];
     let r = 4;
     for (const [rek, nm, jumlah] of ${JSON.stringify(baris)}) { ws.getRow(r++).values = [String(r - 3), rek, rek, nm, '00009683', '0000009683', jumlah, '0.00', jumlah]; }
@@ -214,6 +215,7 @@ try {
   cek("  total terbaca = total berkas: kotak hijau 'Total sama', tombol Simpan aktif", /Total sama/.test(await teks("#realisasi-total")) && await js("document.getElementById('realisasi-total').classList.contains('bg-emerald-50')") && await js("!document.getElementById('realisasi-simpan').disabled"), await teks("#realisasi-total"));
   cek("  tabel 4 baris berurutan sesuai berkas dengan hasil per baris", (await js("[...document.querySelectorAll('#realisasi-isi tr')].map((tr) => tr.children[4].textContent).join('|')")) === "COCOK|COCOK|LAYANAN BERBEDA|TIDAK DITEMUKAN");
   cek("  peringatan: layanan berbeda, tidak ditemukan, jumlah beda tarif, daftar Pembayaran ada (tanpa peringatan pembanding)", (await teks(".realisasi-peringatan")) !== null && /LAYANAN BERBEDA/.test(await js("document.getElementById('realisasi-hasil').textContent")) && /TIDAK DITEMUKAN/.test(await js("document.getElementById('realisasi-hasil').textContent")) && /tidak sama dengan tarif/.test(await js("document.getElementById('realisasi-hasil').textContent")) && !/belum dibuat/.test(await js("document.getElementById('realisasi-hasil').textContent")));
+  cek("  tanggal cetak di kepala berkas ditampilkan apa adanya sebagai bahan periksa bulan", /Tanggal cetak laporan di kepala berkas bank: 11\/23\/27\. Pastikan Bulan Pembayaran yang dipilih \(OKTOBER\)/.test(await js("document.getElementById('realisasi-hasil').textContent")), await js("document.getElementById('realisasi-hasil').textContent"));
   cek("  nama berkas sesuai layanan dipilih: TIDAK ada peringatan nama berkas", !/Nama berkas menyebut/.test(await js("document.getElementById('realisasi-hasil').textContent")));
   cek("  isi berkas bank tampil sebagai TEKS (tidak dieksekusi)", (await js("window.__kena")) === undefined && /<img src=x onerror=window.__kena=1>/.test(await teks("#realisasi-isi")) && (await js("document.querySelectorAll('#realisasi-isi img').length")) === 0);
   cek("  Excel tidak diubah menjadi permintaan simpan: pratinjau TIDAK menyimpan", aksiDipanggil("simpanRealisasiDjpm") === 0 && simpanan.size === 0);
@@ -233,6 +235,7 @@ try {
   cek("Simpan: permintaan membawa bulan, layanan, tanggal, nama berkas, 4 baris, total, tanpa 'ganti'", (() => { const p = panggilan.filter((x) => x.a === "simpanRealisasiDjpm")[0]; return !!p && p.args[0] === "OKTOBER" && p.args[1] === "BILAL JENAZAH" && p.args[2] === "2027-11-23" && /Bilal Jenazah\.xlsx$/.test(p.args[3]) && p.args[4].length === 4 && p.args[5] === 2700000 && p.args[6] !== true && Object.keys(p.args[4][0]).sort().join() === "jumlah,nama,rekening"; })(), JSON.stringify(panggilan.filter((x) => x.a === "simpanRealisasiDjpm").map((p) => p.args.slice(0, 4))));
   cek("  sukses: formulir dikosongkan, pratinjau hilang, daftar tersimpan menampilkan Bilal (2 cocok + 1 berbeda = 3 orang, Rp1.100.000)", !(await tampil("realisasi-hasil")) && (await js("document.getElementById('realisasi-berkas').value")) === "" && (await js("document.getElementById('realisasi-layanan').value")) === "" && /BILAL JENAZAH 3 Rp 1\.100\.000 1 \/ Rp 1\.600\.000/.test(await barisTeks("#realisasi-daftar")), await barisTeks("#realisasi-daftar"));
   cek("  tanggal cair tampil dd-mm-yyyy", /23-11-2027/.test(await barisTeks("#realisasi-daftar")));
+  cek("  rekap menyebut waktu daftar Pembayaran yang dipakai (WIB)", /Usulan = daftar Pembayaran DJPM per 2 Nov 2027,? 10[.:]04/.test(await teks("#realisasi-rekap")), await teks("#realisasi-rekap"));
   cek("  rekap: realisasi Bilal 3 orang, selisih terhadap usulan, rincian tersedia", /BILAL JENAZAH.*3 \/ Rp 1\.100\.000/.test(await barisTeks("#realisasi-rekap")) && !!(await js("[...document.querySelectorAll('#realisasi-rekap button')].find((b) => b.textContent.trim() === 'Rincian')")), await barisTeks("#realisasi-rekap"));
   await klikTombolTeks("#realisasi-rekap", "Rincian");
   await tungguSampai("/Rincian BILAL JENAZAH/.test(document.getElementById('realisasi-rincian').textContent)", "rincian");

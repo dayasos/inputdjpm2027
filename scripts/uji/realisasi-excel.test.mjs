@@ -184,6 +184,14 @@ test("Rekap: tanpa selisih -> 'Tidak ada selisih'; daftar Pembayaran belum ada -
   assert.ok(String(nilai(wb.getWorksheet("Rekap per Layanan"), 7, 1)).includes("belum dibuat"));
 });
 
+test("Rekap & Pembanding: waktu daftar Pembayaran yang dipakai dicatat", async () => {
+  const rk = (await baca(await X.susunRekap({ ...REKAP_BULAN, daftarPembayaranPer: "24 Des 2027 10.00" }))).getWorksheet("Rekap per Layanan");
+  const semua = []; rk.eachRow((row) => semua.push(String(row.values.slice(1).join("|"))));
+  assert.ok(semua.some((t) => t.includes("per 24 Des 2027 10.00")), semua.join("\n"));
+  const u = (await baca(await X.susunBuktiSalur({ ...DATA, daftarPembayaranPer: "24 Des 2027 10.00" }))).getWorksheet("Pembanding Usulan");
+  assert.ok(String(nilai(u, 3, 1)).includes("per 24 Des 2027 10.00"));
+});
+
 test("Rekap: bulan tanpa layanan sama sekali tetap menghasilkan berkas sah", async () => {
   const wb = await baca(await X.susunRekap({ bulan: "MARET", daftarPembayaranAda: true, layanan: [] }));
   assert.equal(nilai(wb.getWorksheet("Rekap per Layanan"), 4, 1), "TOTAL");

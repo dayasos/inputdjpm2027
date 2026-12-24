@@ -320,3 +320,18 @@ RLS aktif tanpa policy; revoke all from anon, authenticated.
   - Layar: tombol "Unduh Excel" per layanan di Realisasi Tersimpan dan "Unduh Excel Rekap" di rekap bulan. Bukti Salur meminta ambil + rekap layanan itu saja;
     Rekap meminta rekap bulan lalu rincian HANYA untuk layanan yang punya selisih, berurutan. Tidak ada aksi server baru.
   - Uji: `realisasi-excel.test.mjs` (15; membaca balik .xlsx), uji layar diperluas (unduh Bukti Salur, Rekap, tanpa daftar Pembayaran, pemuatan malas).
+- 2026-12-24: **Tahap A4 di-commit lokal (ad4f444)**. **Tahap A5 (tinjauan menyeluruh A1-A4) dikerjakan (lokal)**:
+  - Diperbaiki: rekap menjumlah rupiah bila satu NIK muncul dua kali di satu berkas (transfer ganda): dulu orang dihitung 1 tetapi rupiahnya
+    hanya baris terakhir, sehingga rupiah rekap tidak sama dengan daftar tersimpan. Sekarang orang tetap 1, rupiah dijumlah (uji baru).
+  - Dilengkapi sesuai bagian 9: (a) pratinjau menampilkan tanggal CETAK di kepala berkas bank apa adanya (mis. "11/23/26"; kepala berkas
+    asli tidak memuat bulan pembayaran, jadi tidak ditafsirkan) sebagai bahan periksa bulan; terbaca di 16/16 berkas asli. (b) rekap, Excel
+    Rekap, dan lembar Pembanding Usulan menyebut waktu daftar Pembayaran DJPM yang dipakai (`daftarPembayaranPer` = pembayaran_batch.diperbarui_at).
+  - Diperiksa tanpa perubahan: migrasi (batasan, RLS, revoke, pembatalan), gerbang `wajibUtama` + daftar-putih Verifikator, 4 aksi baca di
+    AKSI_BACA_AMAN_DIRETRY (simpan/hapus tidak), tanpa innerHTML di berkas Realisasi, log tanpa NIK/rekening, isi #panel-tools dipindah utuh
+    (realtime Pembayaran tetap memakai #panel-tools), ukuran kiriman ±190 KB untuk 2.700 baris.
+  - Produksi (SELECT saja): 13.044 data 2027, NIK/nama/layanan/rekening sah semua, 0 rekening dipakai bersama, 16 layanan, tabel realisasi
+    belum ada, migrasi terakhir proses_retur, daftar Pembayaran DJPM 2027 BELUM ada (rekap akan menulis "belum dibuat" sampai dibuat).
+  - Uji: suite 1253 (2 gagal lama tergantung tanggal), layar Realisasi + Retur & Kematian + Import Retur + Proses Retur lulus;
+    mutasi ulang A2 33/33, A4 21/21 + layar 7/7, A5 6/6 tertangkap.
+  - Catatan A6: `tailwind.css` sudah berbeda dari produksi sejak A3 -> nomor `?v=` CSS WAJIB naik saat tayang (check-css hanya membandingkan
+    dengan HEAD, jadi tidak mengingatkan lagi). Sinyal realtime antar-admin untuk Realisasi tidak dibuat (opsional di 6.2; ada tombol Muat ulang).

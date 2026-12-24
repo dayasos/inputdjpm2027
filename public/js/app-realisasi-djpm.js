@@ -63,6 +63,7 @@
     var n = Number(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta', month: 'numeric' }));
     return BULAN[(n >= 1 && n <= 12 ? n : 1) - 1];
   }
+  function waktuIndo(w) { return w ? new Date(w).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) : ''; }
   function huruf(s) { return String(s || '').toUpperCase().replace(/[^A-Z]/g, ''); }
 
   function muatExcelJS() {
@@ -267,6 +268,8 @@
   function susunPeringatan(res, baca, namaBerkas, layananDipilih) {
     var p = [];
     var r = res.ringkasan;
+    // Kepala laporan bank hanya memuat tanggal CETAK (bukan bulan pembayaran): ditampilkan apa adanya sebagai bahan periksa bulan.
+    if (baca.tanggalKepala) p.push('Tanggal cetak laporan di kepala berkas bank: ' + baca.tanggalKepala + '. Pastikan Bulan Pembayaran yang dipilih (' + res.bulan + ') sudah benar.');
     var lain = layananLainDiNama(layananDipilih, namaBerkas, baca.namaLembar);
     if (lain) p.push('Nama berkas menyebut layanan ' + lain + ', sedangkan yang dipilih ' + res.layanan + '. Pastikan layanannya benar sebelum menyimpan.');
     if (baca.totalBerkas === null) p.push('Total di akhir berkas TIDAK ditemukan, jadi jumlah terbaca tidak bisa diperiksa. Menyimpan meminta konfirmasi.');
@@ -557,7 +560,7 @@
       if (!ambil || !ambil.sukses) throw new Error((ambil && ambil.pesan) || 'Gagal memuat realisasi.');
       if (!rekap || !rekap.sukses) throw new Error((rekap && rekap.pesan) || 'Gagal memuat pembanding usulan.');
       var x = rekap.layanan.filter(function (l) { return l.layanan === layanan; })[0] || null;
-      return X.susunBuktiSalur({ bulan: ambil.bulan, layanan: ambil.layanan, kepala: ambil.kepala, baris: ambil.baris, rekap: x, daftarPembayaranAda: !!rekap.daftarPembayaranAda }).then(function (isi) {
+      return X.susunBuktiSalur({ bulan: ambil.bulan, layanan: ambil.layanan, kepala: ambil.kepala, baris: ambil.baris, rekap: x, daftarPembayaranAda: !!rekap.daftarPembayaranAda, daftarPembayaranPer: waktuIndo(rekap.daftarPembayaranPer) }).then(function (isi) {
         if (gen !== generasi) return null;
         X.simpanBerkas(isi, X.namaBerkasBuktiSalur(ambil.layanan, ambil.bulan));
         pulihkanTombol(btn);
@@ -592,7 +595,7 @@
       });
       return rantai.then(function () {
         if (gen !== generasi) return null;
-        return X.susunRekap({ bulan: rekap.bulan, daftarPembayaranAda: !!rekap.daftarPembayaranAda, layanan: rekap.layanan });
+        return X.susunRekap({ bulan: rekap.bulan, daftarPembayaranAda: !!rekap.daftarPembayaranAda, daftarPembayaranPer: waktuIndo(rekap.daftarPembayaranPer), layanan: rekap.layanan });
       }).then(function (isi) {
         if (!isi || gen !== generasi) return;
         X.simpanBerkas(isi, X.namaBerkasRekap(rekap.bulan));
@@ -617,6 +620,7 @@
       el.rekap.textContent = '';
       if (!res || !res.sukses) { el.rekap.appendChild(buat('p', 'text-xs text-rose-700', (res && res.pesan) || 'Gagal memuat rekap.')); return; }
       if (!res.daftarPembayaranAda) el.rekap.appendChild(buat('p', 'bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-lg px-3 py-2 mb-2', 'Daftar Pembayaran DJPM bulan ' + res.bulan + ' belum dibuat, jadi kolom usulan kosong.'));
+      if (res.daftarPembayaranAda && res.daftarPembayaranPer) el.rekap.appendChild(buat('p', 'text-xs text-slate-500 mb-2', 'Usulan = daftar Pembayaran DJPM per ' + waktuIndo(res.daftarPembayaranPer) + ' (bila daftar itu dibuat ulang, rekap ikut daftar terbaru).'));
       if (res.layanan.length === 0) { el.rekap.appendChild(buat('p', 'text-xs text-slate-500', 'Belum ada usulan maupun realisasi untuk bulan ini.')); return; }
       var bar = buat('div', 'flex justify-end mb-2');
       var unduhRekap = tombol('Unduh Excel Rekap', GARIS, function () { unduhRekapBulan(res.bulan, unduhRekap); });

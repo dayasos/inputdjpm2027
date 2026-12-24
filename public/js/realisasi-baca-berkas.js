@@ -90,6 +90,20 @@
     return null;
   }
 
+  /**
+   * Tanggal cetak di kepala laporan bank (baris-baris di atas judul kolom), mis. "11/23/26" dari ": rpt-UM020600 : 11/23/26 12:00 AM".
+   * Dikembalikan APA ADANYA (teks; tidak ditafsirkan bulan/tanggal) hanya sebagai info agar admin bisa memeriksa bulan yang dipilih.
+   */
+  function tanggalKepala(ws, barisJudul) {
+    for (var r = 1; r < barisJudul; r++) {
+      for (var c = 1; c <= KOLOM_TOTAL_MAKS; c++) {
+        var m = /(^|[^0-9])(\d{1,2}\/\d{1,2}\/\d{2,4})([^0-9]|$)/.exec(teksSel(ws.getCell(r, c).value));
+        if (m) return m[2];
+      }
+    }
+    return '';
+  }
+
   function adaRekening(ws, j) {
     for (var r = j.baris + 1; r <= ws.rowCount; r++) {
       if (/^\d{10,20}$/.test(rapikanRekening(teksSel(ws.getCell(r, j.rekening).value)))) return true;
@@ -163,6 +177,7 @@
       totalBerkas: totalBerkas,
       totalKandidat: kandidat,
       namaLembar: ws.name,
+      tanggalKepala: tanggalKepala(ws, j.baris),
       berupaAngka: berupaAngka,
       bedaGajiPenghasilan: bedaGajiPenghasilan
     };

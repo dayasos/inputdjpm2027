@@ -349,6 +349,7 @@ test("rekap R6: usulan (daftar Pembayaran DJPM) vs realisasi lewat NIK; TIDAK DI
   const r = await S.rekapRealisasiDjpm("utama", "OKTOBER");
   assert.equal(r.sukses, true, r.pesan);
   assert.equal(r.daftarPembayaranAda, true);
+  assert.ok(r.daftarPembayaranPer && !Number.isNaN(new Date(r.daftarPembayaranPer).getTime()), "waktu daftar Pembayaran ikut dikirim");
   const per = Object.fromEntries(r.layanan.map((x) => [x.layanan, x]));
   assert.deepEqual(per[BILAL].usulan, { orang: 3, rupiah: 1200000 });
   assert.deepEqual(per[BILAL].realisasi, { orang: 3, rupiah: 1100000 });
@@ -369,7 +370,7 @@ test("rekap R6: usulan (daftar Pembayaran DJPM) vs realisasi lewat NIK; TIDAK DI
   assert.deepEqual(imam.daftarDiusulkanTidakTerealisasi.map((o) => [o.nik, o.dibayarDi]), [[nik(3), [BILAL]]]);
   assert.equal((await S.rekapRealisasiDjpm("utama", "OKTOBER", "GURU TAK ADA")).sukses, false);
   const sepi = await S.rekapRealisasiDjpm("utama", "MARET");
-  assert.deepEqual([sepi.sukses, sepi.daftarPembayaranAda, sepi.layanan.length], [true, false, 0]);
+  assert.deepEqual([sepi.sukses, sepi.daftarPembayaranAda, sepi.daftarPembayaranPer, sepi.layanan.length], [true, false, null, 0]);
 });
 
 test("rekap: rekening penerima diperbaiki (Proses Retur) di antara usulan dan realisasi tidak membuatnya dianggap berbeda, karena yang dicocokkan NIK", opsi, async () => {
@@ -379,6 +380,18 @@ test("rekap: rekening penerima diperbaiki (Proses Retur) di antara usulan dan re
   await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", [m("99900000000099", "WARGA SATU")], 400000);
   const x = (await S.rekapRealisasiDjpm("utama", "OKTOBER")).layanan.find((l) => l.layanan === BILAL);
   assert.deepEqual([x.usulan.orang, x.realisasi.orang, x.diusulkanTidakTerealisasi, x.terealisasiTidakDiusulkan], [1, 1, 0, 0]);
+});
+
+test("rekap: rekening yang sama muncul dua kali di berkas (transfer ganda) = 1 orang, tetapi rupiahnya dijumlah dan sama dengan daftar tersimpan", opsi, async () => {
+  const pg = await siapkan();
+  await buatUsulan(pg, "OKTOBER", [[1, BILAL]]);
+  const ganda = [m("99900000000001", "WARGA SATU"), m("99900000000001", "WARGA SATU")];
+  const s = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", ganda, 800000);
+  assert.equal(s.sukses, true, s.pesan);
+  const x = (await S.rekapRealisasiDjpm("utama", "OKTOBER")).layanan.find((l) => l.layanan === BILAL);
+  assert.deepEqual([x.realisasi.orang, x.realisasi.rupiah], [1, 800000]);
+  const d = (await S.daftarRealisasiDjpm("utama", "OKTOBER")).daftar.find((l) => l.layanan === BILAL);
+  assert.equal(d.penerima.rupiah, x.realisasi.rupiah);
 });
 
 test("pratinjau memberi tahu bila realisasi sudah ada dan bila daftar Pembayaran bulan itu sudah dibuat", opsi, async () => {
