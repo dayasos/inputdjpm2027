@@ -8,7 +8,7 @@
 
   var TAHUN = 2027;
   var BULAN = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
-  var JUDUL_KOLOM = ['NO', 'NAMA DI BANK', 'NO. REKENING', 'JUMLAH', 'HASIL', 'NAMA DI DATA ' + TAHUN, 'NIK', 'LAYANAN', 'KECAMATAN', 'KELURAHAN'];
+  var JUDUL_KOLOM = ['NO', 'NAMA DI BANK', 'NO. REKENING', 'JUMLAH', 'HASIL', 'NAMA REKENING DI DATA ' + TAHUN, 'NIK', 'LAYANAN', 'KECAMATAN', 'KELURAHAN'];
   var LATAR = { 'LAYANAN BERBEDA': 'bg-amber-50', 'TIDAK DITEMUKAN': 'bg-rose-50' };
   var TEKS_HASIL = { 'COCOK': 'text-emerald-700', 'LAYANAN BERBEDA': 'text-amber-700', 'TIDAK DITEMUKAN': 'text-rose-700' };
   var TEKS_DARI_USULAN = 'dikenali dari daftar Pembayaran (data penerima sekarang sudah berubah/tidak ada)';   // R11

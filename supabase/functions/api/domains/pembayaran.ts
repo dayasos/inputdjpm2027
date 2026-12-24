@@ -2,6 +2,7 @@ import { sql } from "../_shared/db.ts";
 import { wajibSesi } from "../_shared/sesi.ts";
 import { TAHUN_AKTIF } from "../_shared/config.ts";
 import { hitungKompensasi } from "../_shared/nominalLayanan.ts";
+import { namaPadaRekening } from "../_shared/namaRekening.ts";
 import {
   muatExcelJS,
   terapkanBorderData,
@@ -88,7 +89,7 @@ async function wajibUtama(token: string) {
 // mereka).
 async function hitungBarisAktif(tahun: number, jenis: string): Promise<BarisHitung[]> {
   const rows = await sql`
-    select id, nama, nik, layanan, nomor_rekening, kecamatan, kelurahan, umur
+    select id, nama, nama_rekening, nik, layanan, nomor_rekening, kecamatan, kelurahan, umur
     from data_detail
     where tahun = ${tahun}
       and upper(status) like '%AKTIF%'
@@ -108,7 +109,8 @@ async function hitungBarisAktif(tahun: number, jenis: string): Promise<BarisHitu
     hasil.push({
       dataDetailId: r.id,
       tahun,
-      nama: r.nama,
+      // DJPM (dikirim ke bank): NAMA PADA REKENING (pedoman user 2026-12-24); kosong/tanpa huruf -> nama penerima. BPJS (dikirim ke kantor BPJS TK): tetap nama penerima.
+      nama: (jenis === "DJPM" ? namaPadaRekening(r.nama_rekening) : null) ?? r.nama,
       nik: (r.nik || "").toString().replace(/^'+/, "").trim(),
       layanan: r.layanan,
       layananKode,

@@ -112,7 +112,7 @@
 
       // --- Bukti Salur
       var a = wb.addWorksheet('Bukti Salur');
-      var ka = ['NO', 'NAMA', 'NIK', 'LAYANAN', 'KECAMATAN', 'KELURAHAN', 'NO. REKENING', 'NOMINAL', 'TANGGAL CAIR'];
+      var ka = ['NO', 'NAMA REKENING', 'NIK', 'LAYANAN', 'KECAMATAN', 'KELURAHAN', 'NO. REKENING', 'NOMINAL', 'TANGGAL CAIR'];
       judulSel(a, judul, ka.length);
       kepala(a, 3, ka, [6, 34, 20, 30, 22, 22, 20, 16, 16]);
       var penerima = urutPenerima(data.baris);
@@ -139,7 +139,7 @@
 
       // --- Perlu Diperiksa
       var p = wb.addWorksheet('Perlu Diperiksa');
-      var kp = ['NO', 'ALASAN', 'NAMA DI BANK', 'NO. REKENING', 'NOMINAL', 'HASIL', 'NAMA DI DATA ' + TAHUN, 'NIK', 'LAYANAN DI DATA', 'KECAMATAN', 'KELURAHAN'];
+      var kp = ['NO', 'ALASAN', 'NAMA DI BANK', 'NO. REKENING', 'NOMINAL', 'HASIL', 'NAMA REKENING DI DATA ' + TAHUN, 'NIK', 'LAYANAN DI DATA', 'KECAMATAN', 'KELURAHAN'];
       judulSel(p, 'PERLU DIPERIKSA - ' + data.layanan + ' ' + data.bulan + ' ' + TAHUN, kp.length);
       kepala(p, 3, kp, [6, 36, 32, 20, 16, 20, 32, 20, 30, 22, 22]);
       var periksa = data.baris.filter(function (b) { return alasanPeriksa(b).length > 0; });

@@ -46,7 +46,7 @@ async function siap() {
   const db = new PGlite();
   await db.exec(`
     create table akun (id uuid primary key);
-    create table data_detail (id bigint primary key, tahun integer, nama text, nik text, layanan text, kecamatan text, kelurahan text, nomor_rekening text, umur integer, status text);
+    create table data_detail (id bigint primary key, tahun integer, nama text, nik text, layanan text, kecamatan text, kelurahan text, nomor_rekening text, umur integer, status text, nama_rekening text);
     create table pembayaran_batch (id bigserial primary key, tahun integer not null, bulan text not null, jenis text not null check (jenis = any (array['DJPM','BPJS'])),
       dibuat_oleh_akun_id uuid references akun(id), dibuat_at timestamptz not null default now(), diperbarui_at timestamptz not null default now(), unique (tahun, bulan, jenis));
     create table pembayaran_baris (id bigserial primary key, batch_id bigint not null references pembayaran_batch(id) on delete cascade, tahun integer not null,
@@ -125,6 +125,29 @@ test("buatBatchPembayaran BPJS: hanya usia < 65", opsi, async () => {
   assert.equal(bpjs.totalNominal, isi.length * 16800, "Total Nominal BPJS = 16.800 x orang");
   assert.equal(djpm.totalNominal, harapan("DJPM").reduce((s, r) => s + r.jumlah_diterima, 0), "Total Nominal DJPM tetap jumlah diterima");
   assert.equal(dj.rekap.reduce((s, r) => s + r.uang, 0), harapan("DJPM").reduce((s, r) => s + r.jumlah_diterima, 0) + 316800 - 16800, "rekap DJPM tidak berubah");
+});
+
+test("nama pada daftar: DJPM memakai NAMA PADA REKENING (kosong/spasi/tanpa huruf -> nama penerima); BPJS tetap nama penerima", opsi, async () => {
+  const db = await siap();
+  const id = DATA[1][0], id2 = DATA[3][0];   // id 1 kalah dari id 6 (NIK kembar), id 3 tanpa rekening: keduanya tak tersimpan
+  await db.query("update data_detail set nama_rekening = ' NAMA   DI  BUKU ' where id = $1", [id]);
+  await db.query("update data_detail set nama_rekening = '   ' where id = $1", [id2]);
+  await db.query("update data_detail set nama_rekening = 'BEDA DI BUKU' where id = 5");
+  await db.query("update data_detail set nama_rekening = '13101' where id = 101");   // angka (nomor rekening salah ketik) -> nama penerima
+  await db.query("update data_detail set nama_rekening = ' - . / ' where id = 100");        // tanda baca saja -> nama penerima
+  const dj = await PB.buatBatchPembayaran("T-UTAMA", "JANUARI", "DJPM");
+  assert.equal(dj.sukses, true, dj.pesan);
+  const bp = await PB.buatBatchPembayaran("T-UTAMA", "JANUARI", "BPJS");
+  assert.equal(bp.sukses, true, bp.pesan);
+  const nama = async (jenis, i) => (await db.query("select p.nama from pembayaran_baris p join pembayaran_batch b on b.id = p.batch_id where b.jenis = $1 and p.data_detail_id = $2", [jenis, i])).rows[0];
+  assert.equal((await nama("DJPM", id)).nama, "NAMA DI BUKU");
+  assert.equal((await nama("DJPM", id2)).nama, DATA[3][2]);
+  const ada = await nama("BPJS", 5);
+  assert.ok(ada, "id 5 ikut daftar BPJS");
+  assert.equal(ada.nama, DATA[4][2], "BPJS tetap nama penerima");
+  assert.equal((await nama("DJPM", 5)).nama, "BEDA DI BUKU");
+  assert.equal((await nama("DJPM", 101)).nama, "MASSAL 1", "nama rekening tanpa huruf tidak dipakai");
+  assert.equal((await nama("DJPM", 100)).nama, "MASSAL 0", "nama rekening tanda baca saja tidak dipakai");
 });
 
 test("Buat Ulang: baris lama diganti seluruhnya, batch yang sama dipakai", opsi, async () => {

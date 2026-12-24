@@ -54,7 +54,7 @@ test("Bukti Salur: tiga lembar, kolom sesuai rencana", async () => {
   assert.deepEqual(wb.worksheets.map((w) => w.name), ["Bukti Salur", "Perlu Diperiksa", "Pembanding Usulan"]);
   const ws = wb.getWorksheet("Bukti Salur");
   assert.equal(nilai(ws, 1, 1), "BUKTI SALUR REALISASI DJPM IMAM MASJID BULAN MARET 2027");
-  assert.deepEqual(baris(ws, 3, 9), ["NO", "NAMA", "NIK", "LAYANAN", "KECAMATAN", "KELURAHAN", "NO. REKENING", "NOMINAL", "TANGGAL CAIR"]);
+  assert.deepEqual(baris(ws, 3, 9), ["NO", "NAMA REKENING", "NIK", "LAYANAN", "KECAMATAN", "KELURAHAN", "NO. REKENING", "NOMINAL", "TANGGAL CAIR"]);
 });
 
 test("Bukti Salur: hanya penerima (tanpa TIDAK DITEMUKAN), urut kecamatan-kelurahan-nama, total benar", async () => {

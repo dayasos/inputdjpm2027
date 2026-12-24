@@ -237,6 +237,19 @@ test("R11: tanpa daftar Pembayaran bulan itu, perilaku lama tetap (rekening tak 
   assert.equal(p.ringkasan.dariUsulan, 0);
 });
 
+test("kolom nama penerima yang ditampilkan/disimpan = NAMA PADA REKENING (spasi dirapikan); kosong atau TANPA HURUF -> nama penerima", opsi, async () => {
+  const pg = await siapkan();
+  await pg.exec("update data_detail set nama = 'NAMA KTP SATU', nama_rekening = '  NAMA  DI   BUKU TABUNGAN ' where id = 1");   // id 2: nama_rekening kosong (null)
+  await pg.exec("update data_detail set nama_rekening = ' 99900000000008 ' where id = 8");   // nomor rekening salah ketik ke kolom nama (ada di produksi)
+  const isi = [m("99900000000001", "BANK"), m("99900000000002", "BANK"), m("99900000000008", "BANK")];
+  const harap = ["NAMA DI BUKU TABUNGAN", "WARGA DUA", "WARGA DELAPAN"];
+  const p = await S.pratinjauRealisasiDjpm("utama", "OKTOBER", BILAL, isi, 1200000);
+  assert.deepEqual(p.baris.map((b) => b.nama), harap);
+  const r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", isi, 1200000);
+  assert.equal(r.sukses, true, r.pesan);
+  assert.deepEqual((await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL)).baris.map((b) => b.nama), harap);
+});
+
 test("hanya Admin Utama: semua aksi ditolak untuk peran lain dan tanpa sesi, tanpa menulis", opsi, async () => {
   const pg = await siapkan();
   await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", BERKAS, TOTAL);

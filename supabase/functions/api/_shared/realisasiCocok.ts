@@ -16,6 +16,7 @@
 //    data rusak tidak membuat seluruh berkas gagal disimpan oleh batasan database.
 import { nominalDiterimaPerLayanan } from "./nominalLayanan.ts";
 import { rapikanNama, rapikanRekening } from "./returCocok.ts";
+import { namaPadaRekening } from "./namaRekening.ts";
 
 export const HASIL_COCOK = "COCOK";
 export const HASIL_LAYANAN_BERBEDA = "LAYANAN BERBEDA";
@@ -168,7 +169,8 @@ export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealis
         dataDetailId: dipilih.id,
         penerimaId: dipilih.penerimaId,
         nik: dipilih.nik,
-        nama: dipilih.nama,
+        // Yang ditampilkan/disimpan = NAMA PADA REKENING (pembanding nama di bank); kosong/tanpa huruf -> nama penerima.
+        nama: namaPadaRekening(dipilih.namaRekening) ?? dipilih.nama,
         layananPenerima: dipilih.layanan,
         kecamatan: dipilih.kecamatan,
         kelurahan: dipilih.kelurahan,
