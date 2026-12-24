@@ -280,3 +280,22 @@ RLS aktif tanpa policy; revoke all from anon, authenticated.
 - 2026-12-24: rencana pertama (sesudah membaca kode lama + 2 tangkapan layar berkas).
 - 2026-12-24: alur BPJS TK dari user (invoice BPJS berbeda dari usulan; diimport; sesudah DJPM); R1-R10 disetujui; rencana diperinci.
   Menunggu izin mulai Tahap A1.
+- 2026-12-24: **Tahap A1 selesai (lokal)**: migrasi `20261224140000_realisasi_djpm.sql` + uji 19/19; 19 mutasi tertangkap semua. Commit lokal 70f3a82.
+- 2026-12-24: **Tahap A2 dikerjakan (lokal)**. Temuan dari 16 berkas Bank Sumut ASLI (semua layanan, Oktober 2026; hanya bentuk & angka yang dicatat):
+  - Semua berkas satu lembar, judul di baris 3, baris data = rekening 14 digit (teks) di kolom C, TANPA rekening ganda dalam satu berkas.
+  - **Judul kolom BERGESER**: "Kode Bendahara Total Penghasilan" satu sel gabungan; jumlah (Total Penghasilan) ada SATU kolom di kanannya.
+    Pada berkas Guru Sekolah Hindu judulnya benar dan kolom "Total Gaji" ada di kolom J, bukan I. Karena itu kolom dicari dari judul,
+    bukan posisi tetap.
+  - **Baris retur "DINSOS MEDAN/RETUR n REK"** ikut sebagai baris data (rekening 14 digit); kolom Total Gaji-nya KOSONG dan kolom
+    Potongan berisi teks gabungan ("0.00 2,400,000.00"). Jumlahnya hanya ada di Total Penghasilan -> pembaca memakai Total Gaji bila
+    ada, kalau tidak Total Penghasilan. Ditemukan di 7 dari 16 berkas (1 baris per berkas).
+  - Baris total: sel berisi uang di kolom F (bukan G) pada baris tanpa rekening sesudah data terakhir; pada berkas Hindu di G/J.
+    Pemindaian semua kolom pada baris-baris sesudah data terakhir menangani kedua bentuk.
+  - **Hasil**: jumlah terbaca = total di berkas pada **16 dari 16 berkas** (mis. Bilal 2.642 baris Rp1.058.000.000; Guru Maghrib Mengaji 2.536 baris
+    Rp1.522.200.000). Membaca 2.700 baris ±0,5 dtk di browser.
+  - Penyimpangan dari rancangan 3.1: tidak ada kolom cadangan C/D/I bila judul tak ditemukan (berkas ditolak dengan pesan jelas; lebih ketat);
+    baris yang rekeningnya angka tetapi bukan 10-20 digit, atau rekening tanpa jumlah, membuat pembacaan GAGAL (tidak dibuang diam-diam).
+  - `rekapRealisasiDjpm(token, bulan, layanan?)`: parameter `layanan` opsional menambahkan daftar rinci dua arah (rinci hanya untuk satu layanan agar jawaban kecil).
+  - Berkas: `public/js/realisasi-baca-berkas.js` (UMD murni), `_shared/realisasiCocok.ts`, `domains/realisasi.ts`, 6 aksi di `index.ts`,
+    4 aksi baca di `AKSI_BACA_AMAN_DIRETRY`. Uji: `realisasi-baca-berkas.test.mjs` (12), `server-realisasi.test.mjs` (20).
+  - Tolok ukur (PGlite, 13.000 penerima, berkas 2.700 baris): pratinjau 0,2 dtk, simpan 0,4 dtk, ganti 0,4 dtk, ambil 0,1 dtk, rekap 0,1 dtk.

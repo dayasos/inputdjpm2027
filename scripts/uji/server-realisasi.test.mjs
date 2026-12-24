@@ -1,0 +1,391 @@
+// Realisasi DJPM (server): aturan pencocokan (murni) dan aksi di atas Postgres SUNGGUHAN (PGlite) dengan migrasi ASLI.
+// Rencana: plans/plan-realisasi.md (6.2, 7). Data KARANGAN (rekening/NIK 9990...). Uji database dilewati bila PGlite tidak tersedia (set PGLITE_DIR).
+// Jalankan: node --test scripts/uji/server-realisasi.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { muatPglite, muatServerPg } from "./_harness-pg.mjs";
+import { muatServer } from "./_harness-server.mjs";
+
+const baca = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
+const inti = await muatServer("supabase/functions/api/_shared/realisasiCocok.ts");
+
+const calon = (id, nomorRekening, nama, lain = {}) => ({
+  id, penerimaId: 5000 + id, nomorRekening, nama, namaRekening: nama, nik: "99900000000" + String(id).padStart(5, "0"),
+  layanan: "BILAL JENAZAH", kecamatan: "MEDAN SELAYANG", kelurahan: "ASAM KUMBANG", ...lain,
+});
+const m = (rekening, nama, jumlah = 400000) => ({ rekening, nama, jumlah });
+const BILAL = "BILAL JENAZAH";
+
+test("masukan: rekening harus teks 10-20 digit, jumlah bilangan bulat 1..100 juta, total null atau bilangan bulat positif; tidak ada baris dibuang diam-diam", () => {
+  const ok = inti.periksaMasukanRealisasi([{ rekening: " 9990-0000.000001 ", nama: "  A   B ", jumlah: 400000 }], 400000);
+  assert.deepEqual(ok, { daftar: [m("99900000000001", "A B")], totalBerkas: 400000 });
+  assert.equal(inti.periksaMasukanRealisasi([m("99900000000001", "A")], null).totalBerkas, null);
+  assert.equal(inti.periksaMasukanRealisasi([m("99900000000001", "A")], undefined).totalBerkas, null);
+  const salah = (daftar, total) => inti.periksaMasukanRealisasi(daftar, total).pesan;
+  assert.match(salah([], null), /tidak berisi/);
+  assert.match(salah("x", null), /tidak berisi/);
+  assert.match(salah(Array.from({ length: 5001 }, () => m("99900000000001", "A")), null), /maksimal 5000/);
+  assert.match(salah([{ rekening: 99900000000001, nama: "A", jumlah: 1 }], null), /ke-1: nomor rekening harus berupa teks/);
+  assert.match(salah([m("99900000000001", "A"), m("123", "A")], null), /ke-2: nomor rekening harus 10-20 digit/);
+  assert.match(salah([m("9990000000000X", "A")], null), /10-20 digit/);
+  for (const j of [0, -1, 1.5, 100000001, "400000", null, NaN, Infinity]) assert.match(salah([m("99900000000001", "A", j)], null), /jumlah harus bilangan bulat/, String(j));
+  for (const t of [0, -5, 1.5, "100", NaN, 1e13]) assert.match(salah([m("99900000000001", "A")], t), /Total di berkas tidak valid/, String(t));
+  assert.match(salah([m("99900000000001", "A".repeat(151))], null), /nama terlalu panjang/);
+});
+
+test("COCOK / LAYANAN BERBEDA / TIDAK DITEMUKAN; TIDAK DITEMUKAN tidak membawa data siapa pun; urutan dipertahankan", () => {
+  const c = [calon(1, "99900000000001", "WARGA SATU"), calon(2, "99900000000002", "WARGA DUA", { layanan: "IMAM MASJID" })];
+  const h = inti.cocokkanRealisasi([m("99900000000001", "WARGA SATU"), m("99900000000002", "WARGA DUA", 300000), m("99900000000003", "DINSOS MEDAN/RETUR 4 REK", 1600000)], c, BILAL);
+  assert.deepEqual(h.map((x) => [x.urutan, x.hasil]), [[1, "COCOK"], [2, "LAYANAN BERBEDA"], [3, "TIDAK DITEMUKAN"]]);
+  assert.equal(h[0].nik, "9990000000000001");
+  assert.equal(h[1].layananPenerima, "IMAM MASJID");
+  for (const k of ["nik", "nama", "layananPenerima", "kecamatan", "kelurahan"]) assert.equal(h[2][k], "", k);
+  assert.equal(h[2].dataDetailId, null);
+  assert.equal(h[2].penerimaId, null);
+  assert.equal(h[2].namaBerbeda, false);
+  assert.equal(h[2].namaBank, "DINSOS MEDAN/RETUR 4 REK");
+});
+
+test("R1: nominal dari berkas, selisih terhadap tarif hanya DITANDAI (tarif Bilal 400.000, GMM 600.000, Penggali Kubur 350.000, lainnya 300.000)", () => {
+  const c = [calon(1, "99900000000001", "A"), calon(2, "99900000000002", "B")];
+  const h = inti.cocokkanRealisasi([m("99900000000001", "A", 400000), m("99900000000002", "B", 300000), m("99900000000003", "RETUR", 1600000)], c, BILAL);
+  assert.deepEqual(h.map((x) => [x.jumlah, x.bedaTarif]), [[400000, false], [300000, true], [1600000, true]]);
+  const tarif = (layanan, jumlah) => inti.cocokkanRealisasi([m("99900000000001", "A", jumlah)], [calon(1, "99900000000001", "A", { layanan })], layanan)[0].bedaTarif;
+  assert.equal(tarif("GURU MAGHRIB MENGAJI", 600000), false);
+  assert.equal(tarif("GURU MAGHRIB MENGAJI", 400000), true);
+  assert.equal(tarif("PENGGALI KUBUR", 350000), false);
+  assert.equal(tarif("IMAM MASJID", 300000), false);
+  assert.equal(tarif("imam  masjid ", 300000), false);
+});
+
+test("satu rekening dipakai dua penerima: dipilih yang layanannya sama dengan berkas bila tepat satu; selain itu TIDAK DITEMUKAN (tidak ditebak)", () => {
+  const dua = [calon(1, "99900000000001", "ANI"), calon(2, "99900000000001", "ANI", { layanan: "IMAM MASJID" })];
+  const [pilih] = inti.cocokkanRealisasi([m("99900000000001", "ANI")], dua, "IMAM MASJID");
+  assert.equal(pilih.hasil, "COCOK");
+  assert.equal(pilih.dataDetailId, 2);
+  const [sama] = inti.cocokkanRealisasi([m("99900000000001", "ANI")], [calon(1, "99900000000001", "ANI"), calon(2, "99900000000001", "ANI")], BILAL);
+  assert.equal(sama.hasil, "TIDAK DITEMUKAN");
+  assert.equal(sama.nik, "");
+  assert.match(sama.keterangan, /lebih dari satu penerima/);
+  const [lain] = inti.cocokkanRealisasi([m("99900000000001", "ANI")], dua, "GURU SEKOLAH MINGGU");
+  assert.equal(lain.hasil, "TIDAK DITEMUKAN");
+});
+
+test("rekening ganda di berkas ditandai (kedua barisnya); nama bank berbeda ditandai tetapi tetap COCOK (informasi saja)", () => {
+  const c = [calon(1, "99900000000001", "H. MA'RUF  AMIN", { namaRekening: "ABDUL AZIS" })];
+  const h = inti.cocokkanRealisasi([m("99900000000001", "h maruf amin"), m("99900000000001", "ABDUL AZIS"), m("99900000000001", "SITI"), m("99900000000001", "")], c, BILAL);
+  assert.deepEqual(h.map((x) => x.hasil), ["COCOK", "COCOK", "COCOK", "COCOK"]);
+  assert.deepEqual(h.map((x) => x.namaBerbeda), [false, false, true, false]);
+  assert.ok(h.every((x) => x.gandaDiBerkas));
+  const [tunggal] = inti.cocokkanRealisasi([m("99900000000001", "ABDUL AZIS")], c, BILAL);
+  assert.equal(tunggal.gandaDiBerkas, false);
+});
+
+test("ringkasan: penerima = COCOK + LAYANAN BERBEDA; TIDAK DITEMUKAN hanya ikut total terbaca (R3, R4); total sama/berbeda", () => {
+  const c = [calon(1, "99900000000001", "A"), calon(2, "99900000000002", "B", { layanan: "IMAM MASJID" })];
+  const h = inti.cocokkanRealisasi([m("99900000000001", "A"), m("99900000000002", "B"), m("99900000000003", "RETUR", 1600000)], c, BILAL);
+  const r = inti.ringkasanRealisasi(h, 2400000);
+  assert.deepEqual(r.cocok, { orang: 1, rupiah: 400000 });
+  assert.deepEqual(r.layananBerbeda, { orang: 1, rupiah: 400000 });
+  assert.deepEqual(r.tidakDitemukan, { orang: 1, rupiah: 1600000 });
+  assert.deepEqual(r.penerima, { orang: 2, rupiah: 800000 });
+  assert.equal(r.totalTerbaca, 2400000);
+  assert.equal(r.totalSama, true);
+  assert.equal(inti.ringkasanRealisasi(h, 2400001).totalSama, false);
+  assert.equal(inti.ringkasanRealisasi(h, null).totalSama, false);
+  assert.equal(r.bedaTarif, 1);
+});
+
+test("kabel: enam aksi terdaftar di server dan ditolak untuk VERIFIKATOR oleh gerbang; hanya aksi baca masuk daftar ulang otomatis di api-bridge", async () => {
+  const gerbang = await muatServer("supabase/functions/api/_shared/gerbangPeran.ts");
+  const idx = baca("supabase/functions/api/index.ts");
+  const peta = idx.slice(idx.indexOf("const ALLOWED"), idx.indexOf("const CORS_HEADERS"));
+  const aksi = ["pratinjauRealisasiDjpm", "simpanRealisasiDjpm", "daftarRealisasiDjpm", "ambilRealisasiDjpm", "hapusRealisasiDjpm", "rekapRealisasiDjpm"];
+  for (const a of aksi) {
+    assert.match(peta, new RegExp("\\b" + a + ","), a);
+    assert.equal(gerbang.ditolakUntukVerifikator("VERIFIKATOR", a), true, a);
+  }
+  const bridge = baca("public/js/api-bridge.js");
+  const aman = bridge.slice(bridge.indexOf("const AKSI_BACA_AMAN_DIRETRY"));
+  const daftarAman = aman.slice(0, aman.indexOf("]);"));
+  for (const a of ["pratinjauRealisasiDjpm", "daftarRealisasiDjpm", "ambilRealisasiDjpm", "rekapRealisasiDjpm"]) assert.match(daftarAman, new RegExp("'" + a + "'"), a);
+  for (const a of ["simpanRealisasiDjpm", "hapusRealisasiDjpm"]) assert.doesNotMatch(daftarAman, new RegExp("'" + a + "'"), a);
+  // aksi baca benar-benar tanpa menulis
+  const dom = baca("supabase/functions/api/domains/realisasi.ts");
+  for (const a of ["pratinjauRealisasiDjpm", "daftarRealisasiDjpm", "ambilRealisasiDjpm", "rekapRealisasiDjpm"]) {
+    const awal = dom.indexOf("export async function " + a);
+    const badan = dom.slice(awal, dom.indexOf("\nexport async function", awal + 10) > 0 ? dom.indexOf("\nexport async function", awal + 10) : undefined);
+    assert.doesNotMatch(badan.replace(/\/\/.*$/gm, ""), /\b(insert|update|delete)\s/i, a);
+  }
+});
+
+// ---------------------------------------------------------------- Postgres sungguhan
+const PGlite = await muatPglite();
+const opsi = PGlite ? {} : { skip: "PGlite tidak tersedia" };
+const S = PGlite ? await muatServerPg("supabase/functions/api/domains/realisasi.ts") : null;
+const AKUN = "00000000-0000-0000-0000-000000000001";
+const nik = (n) => "99900000000" + String(n).padStart(5, "0");
+
+async function siapkan() {
+  const pg = new PGlite();
+  await pg.exec(`
+    create role anon; create role authenticated;
+    create table public.akun (id uuid primary key, username text not null);
+    insert into akun values ('${AKUN}', 'admin');
+    create table data_detail (id bigint primary key, penerima_id bigint, tahun int, nama text, nama_rekening text, nomor_rekening text, nik text,
+      layanan text, kecamatan text, kelurahan text);
+    insert into data_detail values
+      (1, 5001, 2027, 'WARGA SATU', 'WARGA SATU', '99900000000001', '${nik(1)}', 'BILAL JENAZAH', 'MEDAN SELAYANG', 'K1'),
+      (2, 5002, 2027, 'WARGA DUA', null, E' 9990-0000.000002\\t\`’ ', '${nik(2)}', 'BILAL JENAZAH', 'MEDAN LABUHAN', 'K2'),
+      (3, 5003, 2027, 'WARGA TIGA', 'WARGA TIGA', '99900000000003', '${nik(3)}', 'IMAM MASJID', 'MEDAN DENAI', 'K3'),
+      (4, 5004, 2027, 'WARGA EMPAT', 'WARGA EMPAT', '99900000000004', '${nik(4)}', 'BILAL JENAZAH', 'MEDAN AREA', 'K4'),
+      (5, 5005, 2027, 'WARGA LIMA', 'WARGA LIMA', '99900000000004', '${nik(5)}', 'IMAM MASJID', 'MEDAN AREA', 'K4'),
+      (6, 5006, 2026, 'WARGA ENAM', 'WARGA ENAM', '99900000000006', '${nik(6)}', 'BILAL JENAZAH', 'MEDAN AREA', 'K6'),
+      (7, 5007, 2027, 'WARGA TUJUH', 'WARGA TUJUH', '99900000000007', '1271A', 'BILAL JENAZAH', 'MEDAN AREA', 'K7'),
+      (8, 5008, 2027, 'WARGA DELAPAN', 'WARGA DELAPAN', '99900000000008', '${nik(8)}', 'BILAL JENAZAH', 'MEDAN BARU', 'K8');
+  `);
+  await pg.exec(baca("supabase/migrations/20260915130000_pembayaran.sql"));
+  await pg.exec(baca("supabase/migrations/20261224140000_realisasi_djpm.sql"));
+  globalThis.__ujiPg = pg;
+  globalThis.__ujiPanggilan = [];
+  globalThis.__ujiSesi = {
+    utama: { akunId: AKUN, username: "admin", role: "UTAMA" },
+    kec: { akunId: AKUN, username: "kec", role: "KECAMATAN" },
+    verif: { akunId: AKUN, username: "v", role: "VERIFIKATOR" },
+  };
+  return pg;
+}
+const jumlah = async (pg, t) => (await pg.query(`select count(*)::int n from ${t}`)).rows[0].n;
+const BERKAS = [m("99900000000001", "WARGA SATU"), m("99900000000002", "WARGA DUA"), m("99900000000003", "WARGA TIGA", 300000), m("10001020227884", "DINSOS MEDAN/RETUR 4 REK", 1600000)];
+const TOTAL = 400000 + 400000 + 300000 + 1600000;
+const TGL = "2027-11-23";
+
+/** Daftar pembayaran DJPM beku untuk satu bulan (usulan), meniru isi pembayaran_baris. */
+async function buatUsulan(pg, bulan, orang) {
+  const b = await pg.query(`insert into pembayaran_batch (tahun, bulan, jenis) values (2027, '${bulan}', 'DJPM') returning id`);
+  for (const [n, layanan] of orang) {
+    await pg.query(
+      `insert into pembayaran_baris (batch_id, tahun, nama, nik, layanan, layanan_kode, nomor_rekening, kecamatan, kelurahan, umur, jumlah_kotor, jkm, jkk, jumlah_potongan, jumlah_diterima)
+       values ($1, 2027, $2, $3, $4, 'X', '1', 'KEC', 'KEL', 40, 416800, 10000, 6800, 16800, 400000)`,
+      [b.rows[0].id, "NAMA " + n, nik(n), layanan],
+    );
+  }
+}
+
+test("hanya Admin Utama: semua aksi ditolak untuk peran lain dan tanpa sesi, tanpa menulis", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", BERKAS, TOTAL);
+  for (const tk of ["kec", "verif", "tidak-ada", ""]) {
+    for (const r of [
+      await S.pratinjauRealisasiDjpm(tk, "OKTOBER", BILAL, BERKAS, TOTAL),
+      await S.simpanRealisasiDjpm(tk, "NOVEMBER", BILAL, TGL, "b.xlsx", BERKAS, TOTAL),
+      await S.daftarRealisasiDjpm(tk, "OKTOBER"),
+      await S.ambilRealisasiDjpm(tk, "OKTOBER", BILAL),
+      await S.hapusRealisasiDjpm(tk, "OKTOBER", BILAL),
+      await S.rekapRealisasiDjpm(tk, "OKTOBER"),
+    ]) {
+      assert.equal(r.sukses, false, tk);
+      assert.equal(r.baris, undefined);
+      assert.equal(r.daftar, undefined);
+      assert.equal(r.layanan, undefined);
+    }
+  }
+  assert.equal(await jumlah(pg, "realisasi_djpm"), 1);
+  assert.equal(await jumlah(pg, "realisasi_djpm_baris"), 4);
+});
+
+test("pratinjau: cocok hanya ke data 2027, rekening bertanda baca tetap ketemu, DINSOS = TIDAK DITEMUKAN, dan TIDAK menulis apa pun", opsi, async () => {
+  const pg = await siapkan();
+  const r = await S.pratinjauRealisasiDjpm("utama", "oktober", "bilal jenazah", BERKAS, TOTAL);
+  assert.equal(r.sukses, true, r.pesan);
+  assert.deepEqual(r.baris.map((x) => [x.urutan, x.hasil, x.nik]), [[1, "COCOK", nik(1)], [2, "COCOK", nik(2)], [3, "LAYANAN BERBEDA", nik(3)], [4, "TIDAK DITEMUKAN", ""]]);
+  assert.equal(r.layanan, "BILAL JENAZAH");
+  assert.equal(r.bulan, "OKTOBER");
+  assert.equal(r.ringkasan.totalSama, true);
+  assert.deepEqual(r.ringkasan.penerima, { orang: 3, rupiah: 1100000 });
+  assert.deepEqual(r.ringkasan.tidakDitemukan, { orang: 1, rupiah: 1600000 });
+  assert.equal(r.sudahAda, null);
+  assert.equal(r.daftarPembayaranAda, false);
+  assert.equal(await jumlah(pg, "realisasi_djpm"), 0);
+  assert.equal(await jumlah(pg, "realisasi_djpm_baris"), 0);
+  const tulis = globalThis.__ujiPanggilan.filter((p) => /^\s*(insert|update|delete)/i.test(p.teks));
+  assert.equal(tulis.length, 0);
+});
+
+test("data 2026 tidak pernah dicocokkan; rekening dipakai dua penerima: dipilih yang layanannya = layanan berkas", opsi, async () => {
+  await siapkan();
+  const b = [m("99900000000006", "WARGA ENAM"), m("99900000000004", "WARGA EMPAT")];
+  const r1 = await S.pratinjauRealisasiDjpm("utama", "OKTOBER", "BILAL JENAZAH", b, null);
+  assert.deepEqual(r1.baris.map((x) => x.hasil), ["TIDAK DITEMUKAN", "COCOK"]);
+  assert.equal(r1.baris[1].nik, nik(4));
+  const r2 = await S.pratinjauRealisasiDjpm("utama", "OKTOBER", "IMAM MASJID", [m("99900000000004", "WARGA LIMA", 300000)], null);
+  assert.equal(r2.baris[0].hasil, "COCOK");
+  assert.equal(r2.baris[0].nik, nik(5));
+  assert.equal(r2.ringkasan.totalBerkas, null);
+});
+
+test("simpan -> daftar -> ambil: urutan & isi sama dengan pratinjau; perubahan Data Detail sesudahnya tidak mengubah realisasi", opsi, async () => {
+  const pg = await siapkan();
+  const s = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "  Bukti Salur Oktober Bilal.xlsx ", BERKAS, TOTAL);
+  assert.equal(s.sukses, true, s.pesan);
+  assert.equal(s.ringkasan.jumlahBaris, 4);
+  await pg.query("update data_detail set kecamatan = 'PINDAH' where id = 1");
+  const d = await S.daftarRealisasiDjpm("utama", "OKTOBER");
+  assert.equal(d.daftar.length, 1);
+  const x = d.daftar[0];
+  assert.deepEqual([x.layanan, x.namaBerkas, x.tanggalCair, x.dibuatOleh, x.jumlahBaris, x.totalTerbaca, x.totalBerkas], [BILAL, "Bukti Salur Oktober Bilal.xlsx", TGL, "admin", 4, TOTAL, TOTAL]);
+  assert.deepEqual([x.penerima, x.cocok, x.layananBerbeda, x.tidakDitemukan, x.bedaTarif], [{ orang: 3, rupiah: 1100000 }, 2, 1, { orang: 1, rupiah: 1600000 }, 2]);
+  assert.deepEqual(d.layananData, ["BILAL JENAZAH", "IMAM MASJID"]);
+  const a = await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL);
+  assert.equal(a.sukses, true);
+  assert.deepEqual(a.baris.map((b) => [b.urutan, b.nomorRekening, b.namaBank, b.jumlah, b.hasil, b.nik, b.kecamatan]), [
+    [1, "99900000000001", "WARGA SATU", 400000, "COCOK", nik(1), "MEDAN SELAYANG"],
+    [2, "99900000000002", "WARGA DUA", 400000, "COCOK", nik(2), "MEDAN LABUHAN"],
+    [3, "99900000000003", "WARGA TIGA", 300000, "LAYANAN BERBEDA", nik(3), "MEDAN DENAI"],
+    [4, "10001020227884", "DINSOS MEDAN/RETUR 4 REK", 1600000, "TIDAK DITEMUKAN", "", ""],
+  ]);
+  assert.equal(a.kepala.tanggalCair, TGL);
+  assert.equal(a.kepala.id, undefined);
+  assert.equal((await S.daftarRealisasiDjpm("utama", "NOVEMBER")).daftar.length, 0);
+});
+
+test("R2: jumlah terbaca tidak sama dengan total berkas -> DITOLAK dan tidak ada yang tertulis; tanpa total berkas boleh disimpan", opsi, async () => {
+  const pg = await siapkan();
+  const r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", BERKAS, TOTAL + 400000);
+  assert.equal(r.sukses, false);
+  assert.match(r.pesan, /tidak sama dengan total di berkas/);
+  assert.equal(await jumlah(pg, "realisasi_djpm"), 0);
+  const tanpa = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", BERKAS, null);
+  assert.equal(tanpa.sukses, true, tanpa.pesan);
+  assert.equal((await pg.query("select total_berkas from realisasi_djpm")).rows[0].total_berkas, null);
+});
+
+test("R5: bulan+layanan yang sudah ada WAJIB konfirmasi ganti; ganti = hapus + tulis satu transaksi; layanan lain tidak tersentuh", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "lama.xlsx", BERKAS, TOTAL);
+  await S.simpanRealisasiDjpm("utama", "OKTOBER", "IMAM MASJID", TGL, "imam.xlsx", [m("99900000000003", "WARGA TIGA", 300000)], 300000);
+  for (const g of [undefined, false, "true", 1, null]) {
+    const r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "baru.xlsx", [BERKAS[0]], 400000, g);
+    assert.equal(r.sukses, false);
+    assert.equal(r.perluKonfirmasi, true, String(g));
+    assert.equal(r.sudahAda.jumlahBaris, 4);
+    assert.equal(r.sudahAda.namaBerkas, "lama.xlsx");
+  }
+  assert.equal(await jumlah(pg, "realisasi_djpm_baris"), 5);
+  const r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, "2027-11-24", "baru.xlsx", [BERKAS[0]], 400000, true);
+  assert.equal(r.sukses, true, r.pesan);
+  const a = await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL);
+  assert.deepEqual([a.baris.length, a.kepala.namaBerkas, a.kepala.tanggalCair], [1, "baru.xlsx", "2027-11-24"]);
+  assert.equal((await S.ambilRealisasiDjpm("utama", "OKTOBER", "IMAM MASJID")).baris.length, 1);
+  assert.equal(await jumlah(pg, "realisasi_djpm"), 2);
+});
+
+test("ganti yang GAGAL di tengah (batasan database) mengembalikan data lama utuh; log galat tanpa NIK/nama/rekening", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "lama.xlsx", BERKAS, TOTAL);
+  // WARGA TUJUH ber-NIK pendek (data rusak): batasan 'dikenali_lengkap' menolak baris COCOK-nya SETELAH data lama dihapus di transaksi yang sama.
+  const catatan = [];
+  const asli = console.error;
+  console.error = (...a) => catatan.push(a.map(String).join(" "));
+  let r;
+  try { r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "baru.xlsx", [m("99900000000007", "WARGA TUJUH")], 400000, true); } finally { console.error = asli; }
+  assert.equal(r.sukses, false);
+  assert.match(r.pesan, /Terjadi kesalahan/);
+  assert.doesNotMatch(r.pesan, /9990|WARGA|1271A/);
+  assert.ok(catatan.length >= 1);
+  assert.doesNotMatch(catatan.join("\n"), /9990|WARGA|1271A|10001020227884/);
+  const a = await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL);
+  assert.deepEqual([a.baris.length, a.kepala.namaBerkas], [4, "lama.xlsx"]);
+  assert.equal(await jumlah(pg, "realisasi_djpm"), 1);
+});
+
+test("masukan tidak sah ditolak tanpa menulis: tanggal cair (kalender, rentang 2027-01-01..2028-03-31), bulan, layanan, daftar", opsi, async () => {
+  const pg = await siapkan();
+  for (const t of ["", undefined, null, "23-11-2027", "2027-02-30", "2027-13-01", "2026-12-31", "2028-04-01", "2027-11-23T00:00", 20271123]) {
+    const r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, t, "b.xlsx", BERKAS, TOTAL);
+    assert.equal(r.sukses, false, String(t));
+    assert.match(r.pesan, /Tanggal cair tidak valid/, String(t));
+  }
+  for (const t of ["2027-01-01", "2028-03-31", "2028-02-29"]) {
+    assert.equal((await S.simpanRealisasiDjpm("utama", "DESEMBER", BILAL, t, "b.xlsx", BERKAS, TOTAL, true)).sukses, true, t);
+  }
+  assert.equal((await S.simpanRealisasiDjpm("utama", "OKTOBERR", BILAL, TGL, "b.xlsx", BERKAS, TOTAL)).pesan, "Bulan realisasi tidak valid.");
+  assert.equal((await S.simpanRealisasiDjpm("utama", "OKTOBER", "GURU TAK ADA", TGL, "b.xlsx", BERKAS, TOTAL)).pesan, "Layanan tidak dikenal.");
+  assert.equal((await S.simpanRealisasiDjpm("utama", "OKTOBER", "", TGL, "b.xlsx", BERKAS, TOTAL)).pesan, "Layanan tidak dikenal.");
+  assert.match((await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", [], TOTAL)).pesan, /tidak berisi/);
+  assert.match((await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", [{ rekening: "123", nama: "A", jumlah: 1 }], TOTAL)).pesan, /10-20 digit/);
+  assert.equal(await jumlah(pg, "realisasi_djpm"), 1); // hanya satu simpanan sah (DESEMBER), diganti dua kali; semua yang tidak sah tidak menulis
+  assert.equal((await S.pratinjauRealisasiDjpm("utama", "XX", BILAL, BERKAS, TOTAL)).sukses, false);
+});
+
+test("pencocokan diulang DI SERVER: bidang tambahan kiriman browser (nik, hasil, jumlah palsu di luar jumlah) diabaikan", opsi, async () => {
+  const pg = await siapkan();
+  const palsu = [{ rekening: "10001020227884", nama: "ORANG LAIN", jumlah: 400000, nik: nik(1), hasil: "COCOK", dataDetailId: 1, layanan: "BILAL JENAZAH" }];
+  const r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", palsu, 400000);
+  assert.equal(r.sukses, true, r.pesan);
+  const b = (await pg.query("select hasil, nik, nama, data_detail_id from realisasi_djpm_baris")).rows[0];
+  assert.deepEqual([b.hasil, b.nik, b.nama, b.data_detail_id], ["TIDAK DITEMUKAN", "", "", null]);
+});
+
+test("hapus: cascade ke barisnya; layanan lain dan bulan lain tetap; hapus yang tidak ada = pesan", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "a.xlsx", BERKAS, TOTAL);
+  await S.simpanRealisasiDjpm("utama", "NOVEMBER", BILAL, TGL, "n.xlsx", BERKAS, TOTAL);
+  const h = await S.hapusRealisasiDjpm("utama", "OKTOBER", BILAL);
+  assert.equal(h.sukses, true, h.pesan);
+  assert.equal(await jumlah(pg, "realisasi_djpm"), 1);
+  assert.equal(await jumlah(pg, "realisasi_djpm_baris"), 4);
+  assert.equal((await S.hapusRealisasiDjpm("utama", "OKTOBER", BILAL)).sukses, false);
+  assert.equal((await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL)).sukses, false);
+  assert.equal((await S.hapusRealisasiDjpm("utama", "OKTOBER", "GURU TAK ADA")).pesan, "Layanan tidak dikenal.");
+});
+
+test("rekap R6: usulan (daftar Pembayaran DJPM) vs realisasi lewat NIK; TIDAK DITEMUKAN tidak dihitung sebagai penerima; daftar rinci dua arah", opsi, async () => {
+  const pg = await siapkan();
+  // Diusulkan Bilal: 1, 2, 8 (8 tidak dibayar). Imam: 3. Realisasi Bilal: 1, 2, dan 3 (LAYANAN BERBEDA) + DINSOS (tidak ditemukan).
+  await buatUsulan(pg, "OKTOBER", [[1, BILAL], [2, BILAL], [8, BILAL], [3, "IMAM MASJID"]]);
+  await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", BERKAS, TOTAL);
+  const r = await S.rekapRealisasiDjpm("utama", "OKTOBER");
+  assert.equal(r.sukses, true, r.pesan);
+  assert.equal(r.daftarPembayaranAda, true);
+  const per = Object.fromEntries(r.layanan.map((x) => [x.layanan, x]));
+  assert.deepEqual(per[BILAL].usulan, { orang: 3, rupiah: 1200000 });
+  assert.deepEqual(per[BILAL].realisasi, { orang: 3, rupiah: 1100000 });
+  assert.deepEqual(per[BILAL].selisih, { orang: 0, rupiah: -100000 });
+  assert.deepEqual(per[BILAL].tidakDitemukan, { orang: 1, rupiah: 1600000 });
+  assert.deepEqual([per[BILAL].diusulkanTidakTerealisasi, per[BILAL].terealisasiTidakDiusulkan], [1, 1]);
+  assert.equal(per[BILAL].sudahImport, true);
+  assert.equal(per[BILAL].daftarDiusulkanTidakTerealisasi, undefined);
+  assert.deepEqual(per["IMAM MASJID"].usulan, { orang: 1, rupiah: 400000 });
+  assert.deepEqual(per["IMAM MASJID"].realisasi, { orang: 0, rupiah: 0 });
+  assert.equal(per["IMAM MASJID"].sudahImport, false);
+  assert.equal(per["IMAM MASJID"].diusulkanTidakTerealisasi, 1);
+  const rinci = (await S.rekapRealisasiDjpm("utama", "OKTOBER", BILAL)).layanan.find((x) => x.layanan === BILAL);
+  assert.deepEqual(rinci.daftarDiusulkanTidakTerealisasi.map((o) => [o.nik, o.dibayarDi]), [[nik(8), []]]);
+  assert.deepEqual(rinci.daftarTerealisasiTidakDiusulkan.map((o) => [o.nik, o.jumlah]), [[nik(3), 300000]]);
+  // NIK 3 diusulkan di IMAM MASJID tetapi dibayar di berkas BILAL: tampil dengan catatan "dibayar di" pada rincian IMAM MASJID
+  const imam = (await S.rekapRealisasiDjpm("utama", "OKTOBER", "imam masjid")).layanan.find((x) => x.layanan === "IMAM MASJID");
+  assert.deepEqual(imam.daftarDiusulkanTidakTerealisasi.map((o) => [o.nik, o.dibayarDi]), [[nik(3), [BILAL]]]);
+  assert.equal((await S.rekapRealisasiDjpm("utama", "OKTOBER", "GURU TAK ADA")).sukses, false);
+  const sepi = await S.rekapRealisasiDjpm("utama", "MARET");
+  assert.deepEqual([sepi.sukses, sepi.daftarPembayaranAda, sepi.layanan.length], [true, false, 0]);
+});
+
+test("rekap: rekening penerima diperbaiki (Proses Retur) di antara usulan dan realisasi tidak membuatnya dianggap berbeda, karena yang dicocokkan NIK", opsi, async () => {
+  const pg = await siapkan();
+  await buatUsulan(pg, "OKTOBER", [[1, BILAL]]);
+  await pg.query("update data_detail set nomor_rekening = '99900000000099' where id = 1");
+  await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", [m("99900000000099", "WARGA SATU")], 400000);
+  const x = (await S.rekapRealisasiDjpm("utama", "OKTOBER")).layanan.find((l) => l.layanan === BILAL);
+  assert.deepEqual([x.usulan.orang, x.realisasi.orang, x.diusulkanTidakTerealisasi, x.terealisasiTidakDiusulkan], [1, 1, 0, 0]);
+});
+
+test("pratinjau memberi tahu bila realisasi sudah ada dan bila daftar Pembayaran bulan itu sudah dibuat", opsi, async () => {
+  const pg = await siapkan();
+  await buatUsulan(pg, "OKTOBER", [[1, BILAL]]);
+  await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "lama.xlsx", BERKAS, TOTAL);
+  const r = await S.pratinjauRealisasiDjpm("utama", "OKTOBER", BILAL, BERKAS, TOTAL);
+  assert.equal(r.daftarPembayaranAda, true);
+  assert.deepEqual([r.sudahAda.jumlahBaris, r.sudahAda.namaBerkas, r.sudahAda.tanggalCair, r.sudahAda.totalTerbaca], [4, "lama.xlsx", TGL, TOTAL]);
+});

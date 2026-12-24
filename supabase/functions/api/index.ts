@@ -58,6 +58,8 @@ import {
 } from "./domains/pembayaran.ts";
 // Data retur bulanan (Tools > Retur): semua khusus Admin Utama, dicek di domains/returBulanan.ts
 import { ambilReturBulanan, cadangkanReturBulanan, daftarReturBulanan, hapusReturBulanan, pratinjauReturBulanan, simpanReturBulanan } from "./domains/returBulanan.ts";
+// Realisasi DJPM (menu Pembayaran > Realisasi): semua khusus Admin Utama, dicek di domains/realisasi.ts
+import { ambilRealisasiDjpm, daftarRealisasiDjpm, hapusRealisasiDjpm, pratinjauRealisasiDjpm, rekapRealisasiDjpm, simpanRealisasiDjpm } from "./domains/realisasi.ts";
 // Lapor Retur (Retur & Kematian): Admin Utama, Kecamatan, Kemenag (MUI dan Verifikator ditolak di domains/laporRetur.ts + gerbang)
 import { batalkanLaporRetur, daftarLaporReturSaya, daftarReturWilayahSaya, getKonteksLaporRetur, perbaruiLaporRetur, periksaNikLaporRetur, simpanLaporRetur } from "./domains/laporRetur.ts";
 // Proses Retur (plans/plan-proses-retur.md): KHUSUS Admin Utama, dicek di domains/prosesRetur.ts (Verifikator juga ditolak gerbang daftar-putih)
@@ -261,6 +263,12 @@ const ALLOWED: Record<string, Handler> = {
   cadangkanReturBulanan,
   ambilReturBulanan,
   hapusReturBulanan,
+  pratinjauRealisasiDjpm,
+  simpanRealisasiDjpm,
+  daftarRealisasiDjpm,
+  ambilRealisasiDjpm,
+  hapusRealisasiDjpm,
+  rekapRealisasiDjpm,
   getKonteksLaporRetur,
   daftarReturWilayahSaya,
   periksaNikLaporRetur,

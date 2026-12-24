@@ -1,0 +1,379 @@
+import { sql } from "../_shared/db.ts";
+import { TAHUN_AKTIF } from "../_shared/config.ts";
+import { GalatBisnis, wajibUtama } from "../_shared/aksesUtama.ts";
+import {
+  BarisRealisasi,
+  CalonRealisasi,
+  cocokkanRealisasi,
+  HASIL_COCOK,
+  HASIL_LAYANAN_BERBEDA,
+  HASIL_TIDAK_DITEMUKAN,
+  MasukanRealisasi,
+  periksaMasukanRealisasi,
+  rapikanLayanan,
+  ringkasanRealisasi,
+} from "../_shared/realisasiCocok.ts";
+
+// ---------------------------------------------------------------------------
+// Realisasi DJPM (menu Pembayaran > Realisasi, khusus Admin Utama). Rencana: plans/plan-realisasi.md (bagian 6.2).
+// Excel Bukti Salur Bank Sumut dibaca di BROWSER (public/js/realisasi-baca-berkas.js); server menerima {rekening, nama, jumlah} per baris
+// + total di berkas, MENCOCOKKAN ULANG sendiri ke data_detail tahun aktif (data penerima kiriman browser tidak pernah dipercaya), lalu
+// menyimpan salinannya (tabel realisasi_djpm / realisasi_djpm_baris, migrasi 20261224140000).
+// 1 berkas = 1 layanan = 1 bulan. Nominal diambil dari berkas bank (R1). Jumlah terbaca WAJIB sama dengan total berkas (R2).
+// ---------------------------------------------------------------------------
+
+const BULAN_VALID = [
+  "JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI",
+  "JULI", "AGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DESEMBER",
+];
+const PESAN_TOLAK = "Hanya Admin Utama yang dapat mengelola realisasi pembayaran.";
+const PESAN_BULAN = "Bulan realisasi tidak valid.";
+const PESAN_GALAT = "Terjadi kesalahan saat memproses data realisasi. Silakan coba lagi.";
+const TANGGAL_CAIR_MIN = "2027-01-01";
+const TANGGAL_CAIR_MAKS = "2028-03-31"; // pembayaran Desember 2027 bisa cair awal 2028
+
+const bulanSah = (v: unknown): string => {
+  const b = String(v ?? "").toUpperCase().trim();
+  return BULAN_VALID.includes(b) ? b : "";
+};
+
+function galat(konteks: string, e: unknown) {
+  if (e instanceof GalatBisnis) return { sukses: false, pesan: e.message };
+  // Tanpa NIK/nama/rekening di log: hanya konteks dan pesan galatnya.
+  console.error("realisasi." + konteks, e instanceof Error ? e.message : String(e));
+  return { sukses: false, pesan: PESAN_GALAT };
+}
+
+/** Tanggal 'YYYY-MM-DD' yang benar-benar ada di kalender dan di rentang 2027-01-01 s.d. 2028-03-31; kosong bila tidak sah. */
+function tanggalCairSah(v: unknown): string {
+  const s = String(v ?? "").trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return "";
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (d.getUTCFullYear() !== Number(m[1]) || d.getUTCMonth() !== Number(m[2]) - 1 || d.getUTCDate() !== Number(m[3])) return "";
+  return s >= TANGGAL_CAIR_MIN && s <= TANGGAL_CAIR_MAKS ? s : "";
+}
+
+/** Layanan yang sah = yang ada di data penerima tahun aktif (dibaca dari database, bukan daftar keras). Mengembalikan nama baku, atau "". */
+async function layananSah(v: unknown): Promise<{ layanan: string; semua: string[] }> {
+  const rows = await sql`select distinct layanan from data_detail where tahun = ${TAHUN_AKTIF} and coalesce(layanan, '') <> ''`;
+  const semua = rows.map((r: Record<string, unknown>) => String(r.layanan)).sort();
+  const dicari = rapikanLayanan(v);
+  const ketemu = semua.find((l) => rapikanLayanan(l) === dicari);
+  return { layanan: ketemu ? rapikanLayanan(ketemu) : "", semua };
+}
+
+async function calonPenerima(daftar: MasukanRealisasi[]): Promise<CalonRealisasi[]> {
+  const rekening = [...new Set(daftar.map((d) => d.rekening))];
+  // translate (bukan regexp_replace): 58 ms vs 1.360 ms pada 13.045 baris produksi. Karakter yang dibuang = rapikanRekening().
+  const rows = await sql`
+    select id, penerima_id, nama, nama_rekening, nomor_rekening, nik, layanan, kecamatan, kelurahan
+    from data_detail
+    where tahun = ${TAHUN_AKTIF}
+      and translate(coalesce(nomor_rekening, ''), ' .''’\`-' || chr(9) || chr(10) || chr(13) || chr(160), '')
+          in (select jsonb_array_elements_text(${sql.json(rekening)}::jsonb))
+  `;
+  const t = (v: unknown) => (v == null ? "" : String(v));
+  return rows.map((r: Record<string, unknown>) => ({
+    id: Number(r.id),
+    penerimaId: r.penerima_id == null ? null : Number(r.penerima_id),
+    nama: t(r.nama),
+    namaRekening: t(r.nama_rekening),
+    nomorRekening: t(r.nomor_rekening),
+    nik: t(r.nik),
+    layanan: t(r.layanan),
+    kecamatan: t(r.kecamatan),
+    kelurahan: t(r.kelurahan),
+  }));
+}
+
+/** Ringkasan realisasi tersimpan untuk bulan+layanan itu, atau null. */
+// deno-lint-ignore no-explicit-any
+async function realisasiTersimpan(db: any, bulan: string, layanan: string) {
+  const rows = await db`
+    select h.id, h.nama_berkas, h.total_berkas, h.total_terbaca, h.jumlah_baris, to_char(h.tanggal_cair, 'YYYY-MM-DD') as tanggal_cair,
+      h.dibuat_oleh, h.dibuat_at
+    from realisasi_djpm h
+    where h.tahun = ${TAHUN_AKTIF} and h.bulan = ${bulan} and h.layanan = ${layanan}
+  `;
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return {
+    id: Number(r.id), namaBerkas: String(r.nama_berkas), jumlahBaris: Number(r.jumlah_baris), totalTerbaca: Number(r.total_terbaca),
+    totalBerkas: r.total_berkas == null ? null : Number(r.total_berkas), tanggalCair: String(r.tanggal_cair),
+    dibuatOleh: String(r.dibuat_oleh), dibuatAt: r.dibuat_at,
+  };
+}
+
+async function adaDaftarPembayaran(bulan: string): Promise<boolean> {
+  const r = await sql`select 1 from pembayaran_batch where tahun = ${TAHUN_AKTIF} and bulan = ${bulan} and jenis = 'DJPM' limit 1`;
+  return r.length > 0;
+}
+
+type Masukan = { daftar: MasukanRealisasi[]; totalBerkas: number | null };
+
+/** Periksa semua masukan bersama dan cocokkan. Mengembalikan galat siap-kirim, atau hasil pencocokan. */
+async function olah(bulan: unknown, layanan: unknown, daftar: unknown, totalBerkas: unknown) {
+  const b = bulanSah(bulan);
+  if (!b) return { galat: { sukses: false as const, pesan: PESAN_BULAN } };
+  const l = await layananSah(layanan);
+  if (!l.layanan) return { galat: { sukses: false as const, pesan: "Layanan tidak dikenal." } };
+  const masukan = periksaMasukanRealisasi(daftar, totalBerkas);
+  if ("pesan" in masukan) return { galat: { sukses: false as const, pesan: masukan.pesan } };
+  const m: Masukan = masukan;
+  const baris = cocokkanRealisasi(m.daftar, await calonPenerima(m.daftar), l.layanan);
+  return { bulan: b, layanan: l.layanan, totalBerkas: m.totalBerkas, baris, ringkasan: ringkasanRealisasi(baris, m.totalBerkas) };
+}
+
+/** Cocokkan tanpa menulis apa pun. */
+export async function pratinjauRealisasiDjpm(token: string, bulan: unknown, layanan: unknown, daftar: unknown, totalBerkas: unknown) {
+  const akses = await wajibUtama(token, PESAN_TOLAK);
+  if ("galat" in akses) return akses.galat;
+  try {
+    const h = await olah(bulan, layanan, daftar, totalBerkas);
+    if ("galat" in h) return h.galat;
+    return {
+      sukses: true, tahun: TAHUN_AKTIF, bulan: h.bulan, layanan: h.layanan, baris: h.baris, ringkasan: h.ringkasan,
+      sudahAda: await realisasiTersimpan(sql, h.bulan, h.layanan), daftarPembayaranAda: await adaDaftarPembayaran(h.bulan),
+    };
+  } catch (e) {
+    return galat("pratinjau", e);
+  }
+}
+
+/**
+ * Simpan sebagai realisasi bulan+layanan. R2: bila total di berkas ada dan tidak sama dengan jumlah terbaca, DITOLAK.
+ * Bila sudah ada, wajib ganti=true (hasil konfirmasi di layar; R5). Hapus + tulis dalam SATU transaksi.
+ */
+export async function simpanRealisasiDjpm(
+  token: string, bulan: unknown, layanan: unknown, tanggalCair: unknown, namaBerkas: unknown, daftar: unknown, totalBerkas: unknown, ganti?: unknown,
+) {
+  const akses = await wajibUtama(token, PESAN_TOLAK);
+  if ("galat" in akses) return akses.galat;
+  const { sesi } = akses;
+  const tanggal = tanggalCairSah(tanggalCair);
+  if (!tanggal) return { sukses: false, pesan: `Tanggal cair tidak valid (isi tanggal antara ${TANGGAL_CAIR_MIN} dan ${TANGGAL_CAIR_MAKS}).` };
+  try {
+    const h = await olah(bulan, layanan, daftar, totalBerkas);
+    if ("galat" in h) return h.galat;
+    const r = h.ringkasan;
+    if (h.totalBerkas !== null && h.totalBerkas !== r.totalTerbaca) {
+      return {
+        sukses: false,
+        pesan: `Jumlah yang terbaca (Rp ${r.totalTerbaca.toLocaleString("id-ID")}) tidak sama dengan total di berkas (Rp ${h.totalBerkas.toLocaleString("id-ID")}). Berkas tidak disimpan.`,
+      };
+    }
+    const sudahAda = await realisasiTersimpan(sql, h.bulan, h.layanan);
+    if (sudahAda && ganti !== true) {
+      return { sukses: false, perluKonfirmasi: true, sudahAda, pesan: `Realisasi ${h.layanan} bulan ${h.bulan} sudah ada (${sudahAda.jumlahBaris} baris).` };
+    }
+    const isi = h.baris.map((x: BarisRealisasi) => ({
+      urutan: x.urutan, nomor_rekening: x.nomorRekening, nama_bank: x.namaBank, jumlah: x.jumlah, hasil: x.hasil,
+      data_detail_id: x.dataDetailId, penerima_id: x.penerimaId, nik: x.nik, nama: x.nama, layanan_penerima: x.layananPenerima,
+      kecamatan: x.kecamatan, kelurahan: x.kelurahan, ganda_di_berkas: x.gandaDiBerkas, beda_tarif: x.bedaTarif, nama_berbeda: x.namaBerbeda,
+    }));
+    // deno-lint-ignore no-explicit-any
+    await sql.begin(async (trx: any) => {
+      // Hanya menghapus bila user sudah menyetujui ganti. Tanpa itu, simpan ganda yang berbarengan ditolak batasan unik (tahun, bulan, layanan).
+      if (ganti === true) await trx`delete from realisasi_djpm where tahun = ${TAHUN_AKTIF} and bulan = ${h.bulan} and layanan = ${h.layanan}`;
+      const kepala = await trx`
+        insert into realisasi_djpm (tahun, bulan, layanan, tanggal_cair, nama_berkas, total_berkas, total_terbaca, jumlah_baris, dibuat_oleh_akun_id, dibuat_oleh)
+        values (${TAHUN_AKTIF}, ${h.bulan}, ${h.layanan}, ${tanggal}::date, ${String(namaBerkas ?? "").trim().slice(0, 200)}, ${h.totalBerkas},
+          ${r.totalTerbaca}, ${r.jumlahBaris}, ${sesi.akunId}, ${sesi.username})
+        returning id
+      `;
+      await trx`
+        insert into realisasi_djpm_baris (
+          realisasi_id, urutan, nomor_rekening, nama_bank, jumlah, hasil, data_detail_id, penerima_id, nik, nama, layanan_penerima,
+          kecamatan, kelurahan, ganda_di_berkas, beda_tarif, nama_berbeda
+        )
+        select ${kepala[0].id}::bigint, x.* from jsonb_to_recordset(${trx.json(isi)}::jsonb) as x(
+          urutan int, nomor_rekening text, nama_bank text, jumlah bigint, hasil text, data_detail_id bigint, penerima_id bigint, nik text,
+          nama text, layanan_penerima text, kecamatan text, kelurahan text, ganda_di_berkas boolean, beda_tarif boolean, nama_berbeda boolean
+        )
+      `;
+    });
+    return { sukses: true, bulan: h.bulan, layanan: h.layanan, ringkasan: r, pesan: `Realisasi ${h.layanan} bulan ${h.bulan} tersimpan (${r.jumlahBaris} baris).` };
+  } catch (e) {
+    if (e && typeof e === "object" && (e as { code?: string }).code === "23505") {
+      return { sukses: false, pesan: "Realisasi bulan dan layanan ini baru saja disimpan oleh admin lain. Muat ulang, lalu ulangi bila perlu." };
+    }
+    return galat("simpan", e);
+  }
+}
+
+/** Ringkasan per layanan untuk satu bulan + daftar layanan data tahun aktif (yang belum diimport tampil kosong di layar). */
+export async function daftarRealisasiDjpm(token: string, bulan: unknown) {
+  const akses = await wajibUtama(token, PESAN_TOLAK);
+  if ("galat" in akses) return akses.galat;
+  const b = bulanSah(bulan);
+  if (!b) return { sukses: false, pesan: PESAN_BULAN };
+  try {
+    const rows = await sql`
+      select h.id, h.layanan, h.nama_berkas, h.total_berkas, h.total_terbaca, h.jumlah_baris, to_char(h.tanggal_cair, 'YYYY-MM-DD') as tanggal_cair,
+        h.dibuat_oleh, h.dibuat_at,
+        (count(*) filter (where r.hasil = ${HASIL_COCOK}))::int as cocok,
+        (count(*) filter (where r.hasil = ${HASIL_LAYANAN_BERBEDA}))::int as layanan_berbeda,
+        (count(*) filter (where r.hasil = ${HASIL_TIDAK_DITEMUKAN}))::int as tidak_ditemukan,
+        coalesce(sum(r.jumlah) filter (where r.hasil <> ${HASIL_TIDAK_DITEMUKAN}), 0)::bigint as rupiah_penerima,
+        coalesce(sum(r.jumlah) filter (where r.hasil = ${HASIL_TIDAK_DITEMUKAN}), 0)::bigint as rupiah_tidak_ditemukan,
+        (count(*) filter (where r.beda_tarif))::int as beda_tarif,
+        (count(*) filter (where r.ganda_di_berkas))::int as ganda
+      from realisasi_djpm h left join realisasi_djpm_baris r on r.realisasi_id = h.id
+      where h.tahun = ${TAHUN_AKTIF} and h.bulan = ${b}
+      group by h.id
+      order by h.layanan
+    `;
+    const daftar = rows.map((r: Record<string, unknown>) => ({
+      layanan: String(r.layanan),
+      namaBerkas: String(r.nama_berkas),
+      tanggalCair: String(r.tanggal_cair),
+      dibuatOleh: String(r.dibuat_oleh),
+      dibuatAt: r.dibuat_at,
+      jumlahBaris: Number(r.jumlah_baris),
+      totalTerbaca: Number(r.total_terbaca),
+      totalBerkas: r.total_berkas == null ? null : Number(r.total_berkas),
+      penerima: { orang: Number(r.cocok) + Number(r.layanan_berbeda), rupiah: Number(r.rupiah_penerima) },
+      cocok: Number(r.cocok),
+      layananBerbeda: Number(r.layanan_berbeda),
+      tidakDitemukan: { orang: Number(r.tidak_ditemukan), rupiah: Number(r.rupiah_tidak_ditemukan) },
+      bedaTarif: Number(r.beda_tarif),
+      gandaDiBerkas: Number(r.ganda),
+    }));
+    return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, daftar, layananData: (await layananSah("")).semua };
+  } catch (e) {
+    return galat("daftar", e);
+  }
+}
+
+/** Baris tersimpan satu bulan+layanan (untuk Lihat dan Unduh Excel). */
+export async function ambilRealisasiDjpm(token: string, bulan: unknown, layanan: unknown) {
+  const akses = await wajibUtama(token, PESAN_TOLAK);
+  if ("galat" in akses) return akses.galat;
+  const b = bulanSah(bulan);
+  if (!b) return { sukses: false, pesan: PESAN_BULAN };
+  try {
+    const l = (await layananSah(layanan)).layanan;
+    if (!l) return { sukses: false, pesan: "Layanan tidak dikenal." };
+    const kepala = await realisasiTersimpan(sql, b, l);
+    if (!kepala) return { sukses: false, pesan: `Realisasi ${l} bulan ${b} belum ada.` };
+    const rows = await sql`
+      select urutan, nomor_rekening, nama_bank, jumlah, hasil, nik, nama, layanan_penerima, kecamatan, kelurahan,
+        ganda_di_berkas, beda_tarif, nama_berbeda
+      from realisasi_djpm_baris where realisasi_id = ${kepala.id} order by urutan
+    `;
+    const baris = rows.map((r: Record<string, unknown>) => ({
+      urutan: Number(r.urutan), nomorRekening: r.nomor_rekening, namaBank: r.nama_bank, jumlah: Number(r.jumlah), hasil: r.hasil,
+      nik: r.nik, nama: r.nama, layananPenerima: r.layanan_penerima, kecamatan: r.kecamatan, kelurahan: r.kelurahan,
+      gandaDiBerkas: r.ganda_di_berkas, bedaTarif: r.beda_tarif, namaBerbeda: r.nama_berbeda,
+    }));
+    const { id: _id, ...tanpaId } = kepala;
+    return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, layanan: l, kepala: tanpaId, baris };
+  } catch (e) {
+    return galat("ambil", e);
+  }
+}
+
+export async function hapusRealisasiDjpm(token: string, bulan: unknown, layanan: unknown) {
+  const akses = await wajibUtama(token, PESAN_TOLAK);
+  if ("galat" in akses) return akses.galat;
+  const b = bulanSah(bulan);
+  if (!b) return { sukses: false, pesan: PESAN_BULAN };
+  try {
+    const l = (await layananSah(layanan)).layanan;
+    if (!l) return { sukses: false, pesan: "Layanan tidak dikenal." };
+    const rows = await sql`delete from realisasi_djpm where tahun = ${TAHUN_AKTIF} and bulan = ${b} and layanan = ${l} returning id`;
+    if (rows.length === 0) return { sukses: false, pesan: `Realisasi ${l} bulan ${b} tidak ditemukan.` };
+    console.log(`realisasi.hapus: ${l} ${b} ${TAHUN_AKTIF} oleh ${akses.sesi.username}`);
+    return { sukses: true, pesan: `Realisasi ${l} bulan ${b} dihapus.` };
+  } catch (e) {
+    return galat("hapus", e);
+  }
+}
+
+type Orang = { nik: string; nama: string; kecamatan: string; kelurahan: string; jumlah: number };
+
+/**
+ * Rekap bulan: per layanan, usulan (daftar Pembayaran DJPM yang beku) vs realisasi (COCOK + LAYANAN BERBEDA), dicocokkan lewat NIK
+ * (bukan rekening: rekening bisa diperbaiki lewat Proses Retur di antara keduanya; R6). Dengan `layanan`, ikut daftar rinci dua arah.
+ * Usulan dibaca apa adanya dari daftar Pembayaran bulan itu; bila daftar itu dibuat ulang sesudah realisasi, rekap ikut daftar terbaru.
+ */
+export async function rekapRealisasiDjpm(token: string, bulan: unknown, layananRinci?: unknown) {
+  const akses = await wajibUtama(token, PESAN_TOLAK);
+  if ("galat" in akses) return akses.galat;
+  const b = bulanSah(bulan);
+  if (!b) return { sukses: false, pesan: PESAN_BULAN };
+  try {
+    let rinci = "";
+    if (layananRinci !== undefined && layananRinci !== null && layananRinci !== "") {
+      rinci = (await layananSah(layananRinci)).layanan;
+      if (!rinci) return { sukses: false, pesan: "Layanan tidak dikenal." };
+    }
+    const usulanRows = await sql`
+      select p.layanan, p.nik, p.nama, p.kecamatan, p.kelurahan, p.jumlah_diterima
+      from pembayaran_batch bt join pembayaran_baris p on p.batch_id = bt.id
+      where bt.tahun = ${TAHUN_AKTIF} and bt.bulan = ${b} and bt.jenis = 'DJPM'
+    `;
+    const realRows = await sql`
+      select h.layanan as layanan_berkas, r.nik, r.nama, r.kecamatan, r.kelurahan, r.jumlah, r.hasil
+      from realisasi_djpm h join realisasi_djpm_baris r on r.realisasi_id = h.id
+      where h.tahun = ${TAHUN_AKTIF} and h.bulan = ${b} and r.hasil <> ${HASIL_TIDAK_DITEMUKAN}
+    `;
+    const tdk = await sql`
+      select h.layanan as layanan_berkas, count(*)::int as n, coalesce(sum(r.jumlah), 0)::bigint as rupiah
+      from realisasi_djpm h join realisasi_djpm_baris r on r.realisasi_id = h.id
+      where h.tahun = ${TAHUN_AKTIF} and h.bulan = ${b} and r.hasil = ${HASIL_TIDAK_DITEMUKAN}
+      group by h.layanan
+    `;
+    const impor = await sql`select layanan from realisasi_djpm where tahun = ${TAHUN_AKTIF} and bulan = ${b}`;
+    const sudahImpor = new Set(impor.map((r: Record<string, unknown>) => String(r.layanan)));
+
+    const usulan = new Map<string, Map<string, Orang>>();
+    for (const r of usulanRows) {
+      const l = rapikanLayanan(r.layanan);
+      if (!usulan.has(l)) usulan.set(l, new Map());
+      usulan.get(l)!.set(String(r.nik), { nik: String(r.nik), nama: String(r.nama), kecamatan: String(r.kecamatan ?? ""), kelurahan: String(r.kelurahan ?? ""), jumlah: Number(r.jumlah_diterima) });
+    }
+    const real = new Map<string, Map<string, Orang>>();
+    const bayarDi = new Map<string, string[]>(); // NIK -> layanan berkas tempat ia terealisasi (untuk catatan "dibayar di layanan lain")
+    for (const r of realRows) {
+      const l = rapikanLayanan(r.layanan_berkas);
+      if (!real.has(l)) real.set(l, new Map());
+      const nik = String(r.nik);
+      real.get(l)!.set(nik, { nik, nama: String(r.nama), kecamatan: String(r.kecamatan ?? ""), kelurahan: String(r.kelurahan ?? ""), jumlah: Number(r.jumlah) });
+      bayarDi.set(nik, [...(bayarDi.get(nik) || []), l]);
+    }
+    const tidakDitemukan = new Map<string, { n: number; rupiah: number }>(
+      tdk.map((r: Record<string, unknown>) => [rapikanLayanan(r.layanan_berkas), { n: Number(r.n), rupiah: Number(r.rupiah) }]),
+    );
+
+    const semua = [...new Set([...usulan.keys(), ...real.keys(), ...tidakDitemukan.keys(), ...[...sudahImpor].map(rapikanLayanan)])].sort();
+    const jumlahOrang = (m?: Map<string, Orang>) => ({ orang: m ? m.size : 0, rupiah: m ? [...m.values()].reduce((s, o) => s + o.jumlah, 0) : 0 });
+    const layanan = semua.map((l) => {
+      const u = usulan.get(l) || new Map<string, Orang>();
+      const rl = real.get(l) || new Map<string, Orang>();
+      const belumRealisasi = [...u.keys()].filter((n) => !rl.has(n));
+      const tanpaUsulan = [...rl.keys()].filter((n) => !u.has(n));
+      const us = jumlahOrang(u), re = jumlahOrang(rl), td = tidakDitemukan.get(l) || { n: 0, rupiah: 0 };
+      return {
+        layanan: l,
+        sudahImport: sudahImpor.has(l),
+        usulan: us,
+        realisasi: re,
+        selisih: { orang: re.orang - us.orang, rupiah: re.rupiah - us.rupiah },
+        tidakDitemukan: { orang: td.n, rupiah: td.rupiah },
+        diusulkanTidakTerealisasi: belumRealisasi.length,
+        terealisasiTidakDiusulkan: tanpaUsulan.length,
+        ...(l === rinci
+          ? {
+            daftarDiusulkanTidakTerealisasi: belumRealisasi.map((n) => ({ ...u.get(n)!, dibayarDi: (bayarDi.get(n) || []).filter((x) => x !== l) })),
+            daftarTerealisasiTidakDiusulkan: tanpaUsulan.map((n) => rl.get(n)!),
+          }
+          : {}),
+      };
+    });
+    return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, daftarPembayaranAda: await adaDaftarPembayaran(b), layanan };
+  } catch (e) {
+    return galat("rekap", e);
+  }
+}
