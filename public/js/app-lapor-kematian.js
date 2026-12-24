@@ -749,7 +749,9 @@
   function tampilJkm(bpjs) {
     var lama = document.getElementById('kematian-modal-jkm');
     if (lama) lama.remove();
-    var lapisan = buat('div', 'fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 p-4');
+    // Lapisan 460: di atas konfirmasi (450), DI BAWAH toast & layar login (500) agar login saat sesi berakhir tidak tertutup
+    // (sama dengan dialog Proses Retur). modal-a11y.js mengurus role/fokus/ESC untuk overlay `fixed inset-0` ber-id.
+    var lapisan = buat('div', 'fixed inset-0 z-[460] flex items-center justify-center bg-slate-900/60 p-4');
     lapisan.id = 'kematian-modal-jkm';
     var kotak = buat('div', 'bg-white rounded-2xl shadow-xl max-w-md w-full p-5 space-y-3 max-h-[90vh] overflow-y-auto');
     kotak.appendChild(buat('h3', 'text-base font-bold text-slate-800', 'Jaminan Kematian (JKM) BPJS Ketenagakerjaan'));

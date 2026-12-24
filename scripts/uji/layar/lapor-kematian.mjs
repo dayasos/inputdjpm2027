@@ -264,6 +264,11 @@ try {
   cek("Berhasil: formulir tertutup, kolom NIK kosong, pemberitahuan sukses dari server", await js("document.getElementById('kematian-nik').value === ''") && /diubah menjadi MENINGGAL DUNIA \(tanggal 10-03-2027\)/.test(await teks("toast-container")), await teks("toast-container"));
   cek("Pop-up JKM BPJS (K12): menyebut 'SUDAH DIBAYARKAN' bulan FEBRUARI 2027 dan 4 syarat klaim", await js("(() => { const m = document.getElementById('kematian-modal-jkm'); return m.textContent.includes('Jaminan Kematian (JKM) BPJS Ketenagakerjaan') && m.textContent.includes('SUDAH DIBAYARKAN') && m.textContent.includes('FEBRUARI 2027') && m.querySelectorAll('ol li').length === 4 && m.textContent.includes('Akta Kematian dari Disdukcapil'); })()"));
   cek("  pop-up diperlakukan sebagai dialog (role=dialog dari modal-a11y)", await js("document.getElementById('kematian-modal-jkm').getAttribute('role') === 'dialog'"));
+  {
+    const lapis = await js("(() => { const z = (id) => Number(getComputedStyle(document.getElementById(id)).zIndex); return { jkm: z('kematian-modal-jkm'), toast: z('toast-container'), login: z('modal-login'), konfirmasi: z('modal-konfirmasi-universal') }; })()");
+    cek("  lapisan pop-up JKM 460: di atas konfirmasi (450), di bawah toast & layar login (500) agar login saat sesi berakhir tetap terlihat",
+      lapis.jkm === 460 && lapis.toast > lapis.jkm && lapis.login > lapis.jkm && lapis.konfirmasi < lapis.jkm, JSON.stringify(lapis));
+  }
   await js("document.getElementById('kematian-jkm-tutup').click(); true");
   await tidur(300);
   cek("  tombol 'Mengerti' menutup pop-up", !(await js("!!document.getElementById('kematian-modal-jkm')")));
