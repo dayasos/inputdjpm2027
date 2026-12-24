@@ -166,6 +166,7 @@ BPJS TK mengirim **invoice Excel** -> Admin mengimport -> aplikasi membandingkan
 | **R8** | Tanpa salinan otomatis ke Google Drive (unduh Excel kapan saja) |
 | **R9** | Warna: Pembayaran sky, Realisasi emerald; sub-tab DJPM emerald, BPJS TK cyan |
 | **R10** | Satu tanggal cair per berkas (bulan + layanan) |
+| **R11** | (2026-12-24, sesudah tinjauan A5) Rekening yang tidak dikenali di data penerima SEKARANG dicari juga di **daftar Pembayaran DJPM bulan itu** (salinan beku yang dikirim ke bank). Tepat satu ketemu -> dikenali (COCOK / LAYANAN BERBEDA menurut layanan di daftar itu) dengan tanda **"dikenali dari daftar Pembayaran"**; tidak ketemu atau lebih dari satu -> TIDAK DITEMUKAN. Alasan: data penerima bisa diarsip/dihapus/diganti rekeningnya di antara pembayaran dan import |
 
 ---
 
@@ -187,9 +188,10 @@ realisasi_djpm_baris
   data_detail_id bigint, penerima_id bigint, nik text default '', nama text default '', layanan_penerima text default '',
   kecamatan text default '', kelurahan text default '',
   ganda_di_berkas boolean default false, beda_tarif boolean default false, nama_berbeda boolean default false,
+  dari_usulan boolean default false,                                        -- R11: dikenali dari daftar Pembayaran bulan itu
   unique (realisasi_id, urutan),
   check (hasil <> 'TIDAK DITEMUKAN' or (data_detail_id is null and nik = '' ...)),   -- pola retur_bulan_baris
-  check (hasil = 'TIDAK DITEMUKAN' or nik ~ '^[0-9]{16}$')
+  check (hasil = 'TIDAK DITEMUKAN' or ((data_detail_id is not null or dari_usulan) and nik ~ '^[0-9]{16}$' ...))
 indeks: realisasi_djpm_baris (realisasi_id), (nik) where nik <> ''
 RLS aktif tanpa policy; revoke all from anon, authenticated.
 ```
@@ -214,6 +216,10 @@ RLS aktif tanpa policy; revoke all from anon, authenticated.
   - tepat 1 calon -> COCOK bila layanannya = layanan berkas, selain itu LAYANAN BERBEDA; >1 calon (dua penerima satu rekening) -> pilih
     yang layanannya = layanan berkas bila tepat satu, selain itu TIDAK DITEMUKAN dengan keterangan "rekening dipakai >1 penerima";
   - `beda_tarif` = jumlah ≠ `nominalDiterimaPerLayanan(layanan berkas)` (sumber tunggal `_shared/nominalLayanan.ts`);
+  - R11: rekening yang tidak terpilih dari data penerima sekarang (tidak ada / dipakai >1 tanpa pemenang) dicari di daftar Pembayaran DJPM
+    bulan itu (pembayaran_baris, rekening dirapikan sama); tepat satu baris lengkap -> dikenali (dari_usulan), selain itu TIDAK DITEMUKAN;
+  - calon yang tidak lengkap (NIK bukan 16 digit, nama/layanan kosong) tidak dipakai (TIDAK DITEMUKAN + keterangan) supaya satu data rusak
+    tidak menggagalkan seluruh berkas;
   - `ganda_di_berkas` = rekening muncul >1 kali; `nama_berbeda` = nama bank (dirapikan) ≠ nama rekening & ≠ nama penerima.
 - Galat: pesan ramah tanpa NIK/nama/rekening di log server (pola Retur). Perubahan memicu sinyal `tools_realisasi` (opsional, bila mudah).
 - Daftarkan di `index.ts`; aksi baca (`pratinjau`, `daftar`, `ambil`, `rekap`) masuk `AKSI_BACA_AMAN_DIRETRY` api-bridge (sudah
@@ -335,3 +341,12 @@ RLS aktif tanpa policy; revoke all from anon, authenticated.
     mutasi ulang A2 33/33, A4 21/21 + layar 7/7, A5 6/6 tertangkap.
   - Catatan A6: `tailwind.css` sudah berbeda dari produksi sejak A3 -> nomor `?v=` CSS WAJIB naik saat tayang (check-css hanya membandingkan
     dengan HEAD, jadi tidak mengingatkan lagi). Sinyal realtime antar-admin untuk Realisasi tidak dibuat (opsional di 6.2; ada tombol Muat ulang).
+- 2026-12-24: **Tahap A5 di-commit lokal (8a292a6)**. Tinjauan ulang sebelum migrasi -> **keputusan R11** (user memilih B): rekening yang tidak dikenali di
+  data penerima sekarang dicari di daftar Pembayaran DJPM bulan itu. Dikerjakan SEBELUM migrasi diterapkan, jadi migrasi A1 diubah langsung
+  (kolom `dari_usulan`; batasan dikenali_lengkap: data_detail_id wajib KECUALI dari_usulan; tak_ditemukan_kosong: not dari_usulan).
+  - Server: `calonUsulan(bulan, daftar)` (pembayaran_batch tahun+bulan+DJPM); simpan/ambil/daftar membawa dari_usulan; ringkasan `dariUsulan`.
+  - Pengaman baru: calon tidak lengkap tidak dipakai (dulu: seluruh simpan gagal oleh batasan database).
+  - Perbaikan kecil: catatan "dibayar di" tidak lagi menyebut layanan yang sama dua kali.
+  - Layar: tanda "dikenali dari daftar Pembayaran", ikut saringan perlu diperiksa, peringatan jumlahnya; Excel: alasan di Perlu Diperiksa.
+  - Uji: migrasi 19, server 24 (R11: data sekarang didahulukan, bulan lain/BPJS tidak dipakai, dua orang satu rekening, data rusak, rekening
+    ganda di data sekarang diputus oleh daftar), Excel 17, layar (skenario R11) lulus.

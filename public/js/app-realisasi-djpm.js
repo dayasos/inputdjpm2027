@@ -11,6 +11,7 @@
   var JUDUL_KOLOM = ['NO', 'NAMA DI BANK', 'NO. REKENING', 'JUMLAH', 'HASIL', 'NAMA DI DATA ' + TAHUN, 'NIK', 'LAYANAN', 'KECAMATAN', 'KELURAHAN'];
   var LATAR = { 'LAYANAN BERBEDA': 'bg-amber-50', 'TIDAK DITEMUKAN': 'bg-rose-50' };
   var TEKS_HASIL = { 'COCOK': 'text-emerald-700', 'LAYANAN BERBEDA': 'text-amber-700', 'TIDAK DITEMUKAN': 'text-rose-700' };
+  var TEKS_DARI_USULAN = 'dikenali dari daftar Pembayaran (data penerima sekarang sudah berubah/tidak ada)';   // R11
   var TANGGAL_MIN = TAHUN + '-01-01';
   var TANGGAL_MAKS = (TAHUN + 1) + '-03-31';   // pembayaran Desember bisa cair awal tahun berikutnya (sama dengan server)
 
@@ -279,10 +280,11 @@
     if (r.bedaTarif) p.push(r.bedaTarif + ' baris jumlahnya tidak sama dengan tarif layanan.');
     if (r.gandaDiBerkas) p.push(r.gandaDiBerkas + ' baris memakai nomor rekening yang muncul lebih dari sekali di berkas.');
     if (r.namaBerbeda) p.push(r.namaBerbeda + ' baris namanya di bank berbeda dengan nama rekening di data (informasi saja).');
+    if (r.dariUsulan) p.push(r.dariUsulan + ' baris rekeningnya tidak ada lagi di data penerima sekarang (diarsip, dihapus, atau rekeningnya diganti), tetapi dikenali dari daftar Pembayaran DJPM bulan ' + res.bulan + '. Tetap dihitung sebagai penerima; periksa bila perlu.');
     if (baca.bedaGajiPenghasilan) p.push(baca.bedaGajiPenghasilan + ' baris: Total Gaji berbeda dengan Total Penghasilan; yang dipakai Total Gaji.');
     if (baca.berupaAngka) p.push(baca.berupaAngka + ' nomor rekening berformat angka di Excel; angka 0 di depan mungkin hilang.');
     if (res.sudahAda) p.push('Realisasi ' + res.layanan + ' bulan ' + res.bulan + ' sudah ada (' + res.sudahAda.jumlahBaris + ' baris, cair ' + tanggalIndo(res.sudahAda.tanggalCair) + '). Menyimpan akan menggantinya.');
-    if (!res.daftarPembayaranAda) p.push('Daftar Pembayaran DJPM bulan ' + res.bulan + ' belum dibuat, jadi pembanding dengan usulan belum tersedia.');
+    if (!res.daftarPembayaranAda) p.push('Daftar Pembayaran DJPM bulan ' + res.bulan + ' belum dibuat, jadi pembanding dengan usulan belum tersedia, dan rekening yang tidak ada di data penerima sekarang tidak bisa dicari di daftar itu.');
     return p;
   }
 
@@ -292,7 +294,7 @@
     var c = per('COCOK'), l = per('LAYANAN BERBEDA'), t = per('TIDAK DITEMUKAN');
     return { cocok: c, berbeda: l, tidak: t, total: c.rupiah + l.rupiah + t.rupiah };
   }
-  function perluDiperiksa(r) { return r.hasil !== 'COCOK' || r.bedaTarif || r.gandaDiBerkas || r.namaBerbeda; }
+  function perluDiperiksa(r) { return r.hasil !== 'COCOK' || r.bedaTarif || r.gandaDiBerkas || r.namaBerbeda || r.dariUsulan; }
 
   function kotakRingkas(judul, isi, kelas) {
     var k = buat('div', 'rounded-lg border px-3 py-2 ' + kelas);
@@ -364,7 +366,8 @@
         if (r.gandaDiBerkas) tanda.push('rekening ganda di berkas');
         if (r.bedaTarif) tanda.push('jumlah ≠ tarif');
         if (r.namaBerbeda) tanda.push('nama beda dengan data');
-        if (r.keterangan) tanda.push(r.keterangan);
+        if (r.dariUsulan) tanda.push(TEKS_DARI_USULAN);
+        else if (r.keterangan) tanda.push(r.keterangan);
         if (tanda.length) nama.appendChild(buat('div', 'text-[11px] font-semibold text-rose-700', tanda.join(' · ')));
         var hasil = buat('td', 'px-3 py-2 align-top whitespace-nowrap font-semibold ' + (TEKS_HASIL[r.hasil] || ''), r.hasil);
         var jumlah = buat('td', 'px-3 py-2 align-top whitespace-nowrap text-right', Number(r.jumlah).toLocaleString('id-ID'));

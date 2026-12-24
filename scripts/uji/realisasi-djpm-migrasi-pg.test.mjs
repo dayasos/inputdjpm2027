@@ -61,7 +61,7 @@ test("struktur tabel: kolom persis rencana dan nilai bawaan (tahun 2027, nama be
     ["bulan", "dibuat_at", "dibuat_oleh", "dibuat_oleh_akun_id", "id", "jumlah_baris", "layanan", "nama_berkas", "tahun", "tanggal_cair", "total_berkas", "total_terbaca"].sort());
   assert.deepEqual(await kolom(db, "realisasi_djpm_baris"),
     ["beda_tarif", "data_detail_id", "ganda_di_berkas", "hasil", "id", "jumlah", "kecamatan", "kelurahan", "layanan_penerima", "nama", "nama_bank",
-      "nama_berbeda", "nik", "nomor_rekening", "penerima_id", "realisasi_id", "urutan"].sort());
+      "nama_berbeda", "nik", "nomor_rekening", "penerima_id", "realisasi_id", "urutan", "dari_usulan"].sort());
   const k = (await kepala(db)).rows[0];
   assert.equal(k.tahun, 2027);
   assert.equal(k.nama_berkas, "");
@@ -72,7 +72,7 @@ test("struktur tabel: kolom persis rencana dan nilai bawaan (tahun 2027, nama be
   assert.equal(String(k.tanggal_cair.toISOString ? k.tanggal_cair.toISOString().slice(0, 10) : k.tanggal_cair), "2027-10-23");
   const b = (await barisHilang(db, k.id)).rows[0];
   assert.deepEqual([b.nik, b.nama, b.layanan_penerima, b.kecamatan, b.kelurahan], ["", "", "", "", ""]);
-  assert.deepEqual([b.ganda_di_berkas, b.beda_tarif, b.nama_berbeda], [false, false, false]);
+  assert.deepEqual([b.ganda_di_berkas, b.beda_tarif, b.nama_berbeda, b.dari_usulan], [false, false, false, false]);
   assert.equal(b.data_detail_id, null);
   assert.equal(b.penerima_id, null);
   assert.equal(String(b.jumlah), "1600000");   // bigint (Number atau BigInt tergantung PGlite)
@@ -139,7 +139,7 @@ test("BARIS TIDAK DITEMUKAN: tidak boleh membawa data orang lain sedikit pun; ta
   const db = await siapkan();
   const k = (await kepala(db)).rows[0];
   await barisHilang(db, k.id, { urutan: 5, ganda_di_berkas: true, beda_tarif: true });   // sah
-  const isi = { data_detail_id: 1, penerima_id: 1, nik: NIK1, nama: "WARGA SATU", layanan_penerima: "BILAL JENAZAH", kecamatan: "MEDAN AREA", kelurahan: "KEL SATU", nama_berbeda: true };
+  const isi = { data_detail_id: 1, penerima_id: 1, nik: NIK1, nama: "WARGA SATU", layanan_penerima: "BILAL JENAZAH", kecamatan: "MEDAN AREA", kelurahan: "KEL SATU", nama_berbeda: true, dari_usulan: true };
   let n = 10;
   for (const [nama, nilai] of Object.entries(isi)) {
     await assert.rejects(barisHilang(db, k.id, { urutan: n++, [nama]: nilai }), /realisasi_djpm_baris_tak_ditemukan_kosong/, nama);
@@ -160,8 +160,13 @@ test("BARIS COCOK / LAYANAN BERBEDA: wajib memuat penerima lengkap (data_detail_
     await assert.rejects(baris(db, k.id, { urutan: u++, hasil, nama: "" }), /realisasi_djpm_baris_dikenali_lengkap/, hasil + " tanpa nama");
     await assert.rejects(baris(db, k.id, { urutan: u++, hasil, layanan_penerima: "" }), /realisasi_djpm_baris_dikenali_lengkap/, hasil + " tanpa layanan penerima");
     await baris(db, k.id, { urutan: u++, hasil, nama_berbeda: true, ganda_di_berkas: true, beda_tarif: true, kecamatan: "", kelurahan: "" });   // sah; wilayah boleh kosong
+    // R11: dikenali dari daftar Pembayaran -> data_detail_id/penerima_id boleh kosong, tetapi NIK/nama/layanan tetap wajib
+    await baris(db, k.id, { urutan: u++, hasil, dari_usulan: true, data_detail_id: null, penerima_id: null });   // sah
+    await assert.rejects(baris(db, k.id, { urutan: u++, hasil, dari_usulan: true, data_detail_id: null, nik: "123" }), /realisasi_djpm_baris_dikenali_lengkap/, hasil + " dari_usulan nik salah");
+    await assert.rejects(baris(db, k.id, { urutan: u++, hasil, dari_usulan: true, data_detail_id: null, nama: "" }), /realisasi_djpm_baris_dikenali_lengkap/, hasil + " dari_usulan tanpa nama");
+    await assert.rejects(baris(db, k.id, { urutan: u++, hasil, dari_usulan: true, data_detail_id: null, layanan_penerima: "" }), /realisasi_djpm_baris_dikenali_lengkap/, hasil + " dari_usulan tanpa layanan");
   }
-  assert.equal(await jumlah(db, "realisasi_djpm_baris"), 2);
+  assert.equal(await jumlah(db, "realisasi_djpm_baris"), 4);
 });
 
 test("BARIS: urutan unik per realisasi (realisasi lain boleh sama); rekening yang sama boleh muncul lagi (ditandai ganda, bukan ditolak)", opsi, async () => {

@@ -94,6 +94,7 @@
     if (b.hasil === 'TIDAK DITEMUKAN') a.push('TIDAK DITEMUKAN DI DATA ' + TAHUN);
     if (b.bedaTarif) a.push('NOMINAL BEDA DARI TARIF');
     if (b.gandaDiBerkas) a.push('REKENING GANDA DI BERKAS');
+    if (b.dariUsulan) a.push('DIKENALI DARI DAFTAR PEMBAYARAN (DATA PENERIMA SEKARANG SUDAH BERUBAH/TIDAK ADA)');
     return a;
   }
 

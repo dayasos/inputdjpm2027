@@ -4,6 +4,7 @@ import { GalatBisnis, wajibUtama } from "../_shared/aksesUtama.ts";
 import {
   BarisRealisasi,
   CalonRealisasi,
+  CalonUsulan,
   cocokkanRealisasi,
   HASIL_COCOK,
   HASIL_LAYANAN_BERBEDA,
@@ -87,6 +88,26 @@ async function calonPenerima(daftar: MasukanRealisasi[]): Promise<CalonRealisasi
   }));
 }
 
+/**
+ * R11: baris daftar Pembayaran DJPM bulan itu (salinan beku yang dikirim ke bank) yang rekeningnya ada di berkas. Dipakai pencocokan HANYA bila
+ * data penerima sekarang tidak mengenali rekening itu (penerima diarsip/dihapus/diganti rekeningnya sesudah pembayaran).
+ */
+async function calonUsulan(bulan: string, daftar: MasukanRealisasi[]): Promise<CalonUsulan[]> {
+  const rekening = [...new Set(daftar.map((d) => d.rekening))];
+  const rows = await sql`
+    select p.data_detail_id, p.nik, p.nama, p.layanan, p.kecamatan, p.kelurahan, p.nomor_rekening
+    from pembayaran_batch b join pembayaran_baris p on p.batch_id = b.id
+    where b.tahun = ${TAHUN_AKTIF} and b.bulan = ${bulan} and b.jenis = 'DJPM'
+      and translate(coalesce(p.nomor_rekening, ''), ' .''’\`-' || chr(9) || chr(10) || chr(13) || chr(160), '')
+          in (select jsonb_array_elements_text(${sql.json(rekening)}::jsonb))
+  `;
+  const t = (v: unknown) => (v == null ? "" : String(v));
+  return rows.map((r: Record<string, unknown>) => ({
+    dataDetailId: r.data_detail_id == null ? null : Number(r.data_detail_id),
+    nik: t(r.nik), nama: t(r.nama), layanan: t(r.layanan), kecamatan: t(r.kecamatan), kelurahan: t(r.kelurahan), nomorRekening: t(r.nomor_rekening),
+  }));
+}
+
 /** Ringkasan realisasi tersimpan untuk bulan+layanan itu, atau null. */
 // deno-lint-ignore no-explicit-any
 async function realisasiTersimpan(db: any, bulan: string, layanan: string) {
@@ -126,7 +147,7 @@ async function olah(bulan: unknown, layanan: unknown, daftar: unknown, totalBerk
   const masukan = periksaMasukanRealisasi(daftar, totalBerkas);
   if ("pesan" in masukan) return { galat: { sukses: false as const, pesan: masukan.pesan } };
   const m: Masukan = masukan;
-  const baris = cocokkanRealisasi(m.daftar, await calonPenerima(m.daftar), l.layanan);
+  const baris = cocokkanRealisasi(m.daftar, await calonPenerima(m.daftar), l.layanan, await calonUsulan(b, m.daftar));
   return { bulan: b, layanan: l.layanan, totalBerkas: m.totalBerkas, baris, ringkasan: ringkasanRealisasi(baris, m.totalBerkas) };
 }
 
@@ -176,6 +197,7 @@ export async function simpanRealisasiDjpm(
       urutan: x.urutan, nomor_rekening: x.nomorRekening, nama_bank: x.namaBank, jumlah: x.jumlah, hasil: x.hasil,
       data_detail_id: x.dataDetailId, penerima_id: x.penerimaId, nik: x.nik, nama: x.nama, layanan_penerima: x.layananPenerima,
       kecamatan: x.kecamatan, kelurahan: x.kelurahan, ganda_di_berkas: x.gandaDiBerkas, beda_tarif: x.bedaTarif, nama_berbeda: x.namaBerbeda,
+      dari_usulan: x.dariUsulan,
     }));
     // deno-lint-ignore no-explicit-any
     await sql.begin(async (trx: any) => {
@@ -190,11 +212,12 @@ export async function simpanRealisasiDjpm(
       await trx`
         insert into realisasi_djpm_baris (
           realisasi_id, urutan, nomor_rekening, nama_bank, jumlah, hasil, data_detail_id, penerima_id, nik, nama, layanan_penerima,
-          kecamatan, kelurahan, ganda_di_berkas, beda_tarif, nama_berbeda
+          kecamatan, kelurahan, ganda_di_berkas, beda_tarif, nama_berbeda, dari_usulan
         )
         select ${kepala[0].id}::bigint, x.* from jsonb_to_recordset(${trx.json(isi)}::jsonb) as x(
           urutan int, nomor_rekening text, nama_bank text, jumlah bigint, hasil text, data_detail_id bigint, penerima_id bigint, nik text,
-          nama text, layanan_penerima text, kecamatan text, kelurahan text, ganda_di_berkas boolean, beda_tarif boolean, nama_berbeda boolean
+          nama text, layanan_penerima text, kecamatan text, kelurahan text, ganda_di_berkas boolean, beda_tarif boolean, nama_berbeda boolean,
+          dari_usulan boolean
         )
       `;
     });
@@ -223,7 +246,8 @@ export async function daftarRealisasiDjpm(token: string, bulan: unknown) {
         coalesce(sum(r.jumlah) filter (where r.hasil <> ${HASIL_TIDAK_DITEMUKAN}), 0)::bigint as rupiah_penerima,
         coalesce(sum(r.jumlah) filter (where r.hasil = ${HASIL_TIDAK_DITEMUKAN}), 0)::bigint as rupiah_tidak_ditemukan,
         (count(*) filter (where r.beda_tarif))::int as beda_tarif,
-        (count(*) filter (where r.ganda_di_berkas))::int as ganda
+        (count(*) filter (where r.ganda_di_berkas))::int as ganda,
+        (count(*) filter (where r.dari_usulan))::int as dari_usulan
       from realisasi_djpm h left join realisasi_djpm_baris r on r.realisasi_id = h.id
       where h.tahun = ${TAHUN_AKTIF} and h.bulan = ${b}
       group by h.id
@@ -244,6 +268,7 @@ export async function daftarRealisasiDjpm(token: string, bulan: unknown) {
       tidakDitemukan: { orang: Number(r.tidak_ditemukan), rupiah: Number(r.rupiah_tidak_ditemukan) },
       bedaTarif: Number(r.beda_tarif),
       gandaDiBerkas: Number(r.ganda),
+      dariUsulan: Number(r.dari_usulan),
     }));
     return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, daftar, layananData: (await layananSah("")).semua };
   } catch (e) {
@@ -264,13 +289,13 @@ export async function ambilRealisasiDjpm(token: string, bulan: unknown, layanan:
     if (!kepala) return { sukses: false, pesan: `Realisasi ${l} bulan ${b} belum ada.` };
     const rows = await sql`
       select urutan, nomor_rekening, nama_bank, jumlah, hasil, nik, nama, layanan_penerima, kecamatan, kelurahan,
-        ganda_di_berkas, beda_tarif, nama_berbeda
+        ganda_di_berkas, beda_tarif, nama_berbeda, dari_usulan
       from realisasi_djpm_baris where realisasi_id = ${kepala.id} order by urutan
     `;
     const baris = rows.map((r: Record<string, unknown>) => ({
       urutan: Number(r.urutan), nomorRekening: r.nomor_rekening, namaBank: r.nama_bank, jumlah: Number(r.jumlah), hasil: r.hasil,
       nik: r.nik, nama: r.nama, layananPenerima: r.layanan_penerima, kecamatan: r.kecamatan, kelurahan: r.kelurahan,
-      gandaDiBerkas: r.ganda_di_berkas, bedaTarif: r.beda_tarif, namaBerbeda: r.nama_berbeda,
+      gandaDiBerkas: r.ganda_di_berkas, bedaTarif: r.beda_tarif, namaBerbeda: r.nama_berbeda, dariUsulan: r.dari_usulan,
     }));
     const { id: _id, ...tanpaId } = kepala;
     return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, layanan: l, kepala: tanpaId, baris };
@@ -348,7 +373,7 @@ export async function rekapRealisasiDjpm(token: string, bulan: unknown, layananR
       // NIK yang tampil dua kali di satu berkas (transfer ganda) = satu orang, tetapi seluruh uang yang ditransfer ikut dijumlah.
       const sudah = real.get(l)!.get(nik);
       real.get(l)!.set(nik, sudah ? { ...sudah, jumlah: sudah.jumlah + Number(r.jumlah) } : { nik, nama: String(r.nama), kecamatan: String(r.kecamatan ?? ""), kelurahan: String(r.kelurahan ?? ""), jumlah: Number(r.jumlah) });
-      bayarDi.set(nik, [...(bayarDi.get(nik) || []), l]);
+      if (!(bayarDi.get(nik) || []).includes(l)) bayarDi.set(nik, [...(bayarDi.get(nik) || []), l]);
     }
     const tidakDitemukan = new Map<string, { n: number; rupiah: number }>(
       tdk.map((r: Record<string, unknown>) => [rapikanLayanan(r.layanan_berkas), { n: Number(r.n), rupiah: Number(r.rupiah) }]),

@@ -17,10 +17,13 @@
 --    NULL = berkas tanpa baris total (server meminta konfirmasi). Dijaga juga di database oleh batasan realisasi_djpm_total_sama.
 --  * Batasan penjaga di database (jaring pengaman; aturan lengkapnya tetap di server dan diuji di sana):
 --      - baris TIDAK DITEMUKAN tidak boleh membawa data orang lain (pola retur_bulan_baris_tak_cocok_kosong);
---      - baris COCOK / LAYANAN BERBEDA wajib memuat penerima (data_detail_id) dengan NIK 16 digit, nama, dan layanan penerima;
+--      - baris COCOK / LAYANAN BERBEDA wajib memuat penerima (data_detail_id, kecuali dari_usulan) dengan NIK 16 digit, nama, dan layanan penerima;
 --      - tanda nama_berbeda hanya berarti untuk baris yang punya penerima;
 --      - jumlah > 0, urutan > 0; nomor rekening tidak kosong.
 --    Jenis tanda (ganda_di_berkas, beda_tarif, nama_berbeda) hanya informasi untuk layar dan Excel.
+--  * dari_usulan (keputusan R11): rekening yang tidak dikenali di data penerima SEKARANG dicari juga di daftar Pembayaran DJPM bulan itu
+--    (salinan beku yang dikirim ke bank); bila tepat satu ketemu, baris dikenali dari salinan itu dan ditandai dari_usulan. data_detail_id
+--    baris seperti itu boleh kosong (penerimanya bisa sudah diarsip/dihapus), tetapi NIK 16 digit, nama, dan layanan tetap wajib.
 --  * unique (realisasi_id, urutan) sekaligus menjadi indeks pencarian baris per realisasi, jadi indeks (realisasi_id) tersendiri tidak dibuat.
 --    Satu-satunya indeks tambahan: NIK (sebagian, hanya baris bernik) untuk pembanding dengan daftar Pembayaran lewat NIK.
 --
@@ -74,16 +77,18 @@ create table if not exists public.realisasi_djpm_baris (
   ganda_di_berkas   boolean     not null default false,
   beda_tarif        boolean     not null default false,
   nama_berbeda      boolean     not null default false,
+  -- Dikenali dari daftar Pembayaran DJPM bulan itu, bukan dari data penerima sekarang (R11).
+  dari_usulan       boolean     not null default false,
   unique (realisasi_id, urutan),
   -- Data orang lain tidak boleh menempel pada baris yang tidak ditemukan.
   constraint realisasi_djpm_baris_tak_ditemukan_kosong check (
     hasil <> 'TIDAK DITEMUKAN'
     or (data_detail_id is null and penerima_id is null and nik = '' and nama = '' and layanan_penerima = ''
-        and kecamatan = '' and kelurahan = '' and not nama_berbeda)),
+        and kecamatan = '' and kelurahan = '' and not nama_berbeda and not dari_usulan)),
   -- Baris yang dikenali wajib memuat penerimanya secara lengkap.
   constraint realisasi_djpm_baris_dikenali_lengkap check (
     hasil = 'TIDAK DITEMUKAN'
-    or (data_detail_id is not null and nik ~ '^[0-9]{16}$' and nama <> '' and layanan_penerima <> ''))
+    or ((data_detail_id is not null or dari_usulan) and nik ~ '^[0-9]{16}$' and nama <> '' and layanan_penerima <> ''))
 );
 create index if not exists realisasi_djpm_baris_nik_idx
   on public.realisasi_djpm_baris (nik) where nik <> '';

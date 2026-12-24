@@ -9,6 +9,11 @@
 //    "DINSOS MEDAN/RETUR n REK" (transfer gagal yang kembali ke kas): TIDAK dikenali dari namanya, polanya tidak tetap.
 //  - Satu rekening dipakai >1 penerima: bila tepat satu yang layanannya = layanan berkas, itu yang dipilih; selain itu TIDAK DITEMUKAN
 //    (tidak ditebak) dengan keterangan.
+//  - R11: rekening yang tidak dikenali di data penerima SEKARANG (tidak ada, atau dipakai >1 penerima tanpa pemenang) dicari juga di
+//    DAFTAR PEMBAYARAN DJPM bulan itu (salinan beku yang dikirim ke bank). Tepat satu ketemu -> dikenali dari salinan itu (dariUsulan);
+//    COCOK / LAYANAN BERBEDA menurut layanan di salinan itu. Data penerima sekarang tetap didahulukan.
+//  - Calon yang datanya tidak lengkap (NIK bukan 16 digit, nama/layanan kosong) TIDAK dipakai (TIDAK DITEMUKAN + keterangan), supaya satu
+//    data rusak tidak membuat seluruh berkas gagal disimpan oleh batasan database.
 import { nominalDiterimaPerLayanan } from "./nominalLayanan.ts";
 import { rapikanNama, rapikanRekening } from "./returCocok.ts";
 
@@ -38,6 +43,17 @@ export interface CalonRealisasi {
   kelurahan: string;
 }
 
+/** Satu baris daftar Pembayaran DJPM bulan itu (pembayaran_baris), dipakai bila rekening tidak dikenali di data penerima sekarang (R11). */
+export interface CalonUsulan {
+  dataDetailId: number | null;
+  nik: string;
+  nama: string;
+  layanan: string;
+  kecamatan: string;
+  kelurahan: string;
+  nomorRekening: string;
+}
+
 export interface BarisRealisasi {
   urutan: number;
   nomorRekening: string;
@@ -54,6 +70,8 @@ export interface BarisRealisasi {
   gandaDiBerkas: boolean;
   bedaTarif: boolean;
   namaBerbeda: boolean;
+  /** Dikenali dari daftar Pembayaran DJPM bulan itu, bukan dari data penerima sekarang (R11). */
+  dariUsulan: boolean;
   /** Hanya untuk pratinjau (TIDAK disimpan): mis. "rekening dipakai lebih dari satu penerima". */
   keterangan: string;
 }
@@ -95,22 +113,33 @@ export function periksaMasukanRealisasi(
   return { daftar: rapi, totalBerkas: total };
 }
 
-/** Cocokkan tiap baris berkas dengan data penerima. `layananBerkas` = layanan yang dipilih admin (sudah divalidasi pemanggil). */
-export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealisasi[], layananBerkas: string): BarisRealisasi[] {
+/** Data penerima cukup lengkap untuk disimpan sebagai baris dikenali (batasan realisasi_djpm_baris_dikenali_lengkap). */
+const lengkap = (o: { nik: string; nama: string; layanan: string }) =>
+  /^[0-9]{16}$/.test(String(o.nik ?? "")) && String(o.nama ?? "").trim() !== "" && String(o.layanan ?? "").trim() !== "";
+
+/**
+ * Cocokkan tiap baris berkas dengan data penerima. `layananBerkas` = layanan yang dipilih admin (sudah divalidasi pemanggil).
+ * `usulan` = daftar Pembayaran DJPM bulan itu (boleh kosong), dipakai hanya bila data penerima sekarang tidak mengenali rekeningnya (R11).
+ */
+export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealisasi[], layananBerkas: string, usulan: CalonUsulan[] = []): BarisRealisasi[] {
   const layanan = rapikanLayanan(layananBerkas);
   const tarif = nominalDiterimaPerLayanan(layanan);
-  const perRekening = new Map<string, CalonRealisasi[]>();
-  for (const c of calon) {
-    const k = rapikanRekening(c.nomorRekening);
-    const ada = perRekening.get(k);
-    if (ada) ada.push(c);
-    else perRekening.set(k, [c]);
-  }
+  const kelompok = <T>(isi: T[], rek: (x: T) => string) => {
+    const m = new Map<string, T[]>();
+    for (const x of isi) {
+      const k = rapikanRekening(rek(x));
+      const ada = m.get(k);
+      if (ada) ada.push(x);
+      else m.set(k, [x]);
+    }
+    return m;
+  };
+  const perRekening = kelompok(calon, (c) => c.nomorRekening);
+  const perRekeningUsulan = kelompok(usulan, (u) => u.nomorRekening);
   const hitung = new Map<string, number>();
   for (const d of daftar) hitung.set(d.rekening, (hitung.get(d.rekening) || 0) + 1);
 
   return daftar.map((d, i): BarisRealisasi => {
-    const pemilik = perRekening.get(d.rekening) || [];
     const dasar = {
       urutan: i + 1,
       nomorRekening: d.rekening,
@@ -119,6 +148,10 @@ export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealis
       gandaDiBerkas: (hitung.get(d.rekening) || 0) > 1,
       bedaTarif: d.jumlah !== tarif,
     };
+    const namaBank = rapikanNama(d.nama);
+
+    // 1. Data penerima SEKARANG.
+    const pemilik = perRekening.get(d.rekening) || [];
     let dipilih: CalonRealisasi | null = null;
     let keterangan = "";
     if (pemilik.length === 1) dipilih = pemilik[0];
@@ -127,26 +160,48 @@ export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealis
       if (sesuai.length === 1) dipilih = sesuai[0];
       else keterangan = "rekening dipakai lebih dari satu penerima";
     }
-    if (!dipilih) {
+    if (dipilih && !lengkap(dipilih)) { dipilih = null; keterangan = "data penerima tidak lengkap (NIK/nama/layanan)"; }
+    if (dipilih) {
       return {
-        ...dasar, hasil: HASIL_TIDAK_DITEMUKAN, dataDetailId: null, penerimaId: null, nik: "", nama: "", layananPenerima: "",
-        kecamatan: "", kelurahan: "", namaBerbeda: false, keterangan,
+        ...dasar,
+        hasil: rapikanLayanan(dipilih.layanan) === layanan ? HASIL_COCOK : HASIL_LAYANAN_BERBEDA,
+        dataDetailId: dipilih.id,
+        penerimaId: dipilih.penerimaId,
+        nik: dipilih.nik,
+        nama: dipilih.nama,
+        layananPenerima: dipilih.layanan,
+        kecamatan: dipilih.kecamatan,
+        kelurahan: dipilih.kelurahan,
+        namaBerbeda: namaBank !== "" && namaBank !== rapikanNama(dipilih.namaRekening) && namaBank !== rapikanNama(dipilih.nama),
+        dariUsulan: false,
+        keterangan: "",
       };
     }
-    const namaBank = rapikanNama(d.nama);
-    const namaBerbeda = namaBank !== "" && namaBank !== rapikanNama(dipilih.namaRekening) && namaBank !== rapikanNama(dipilih.nama);
+
+    // 2. Daftar Pembayaran DJPM bulan itu (R11): hanya bila tepat satu baris memakai rekening ini.
+    const diUsulan = perRekeningUsulan.get(d.rekening) || [];
+    if (diUsulan.length === 1 && lengkap(diUsulan[0])) {
+      const u = diUsulan[0];
+      return {
+        ...dasar,
+        hasil: rapikanLayanan(u.layanan) === layanan ? HASIL_COCOK : HASIL_LAYANAN_BERBEDA,
+        dataDetailId: u.dataDetailId,
+        penerimaId: null,
+        nik: u.nik,
+        nama: u.nama,
+        layananPenerima: u.layanan,
+        kecamatan: u.kecamatan,
+        kelurahan: u.kelurahan,
+        namaBerbeda: namaBank !== "" && namaBank !== rapikanNama(u.nama),
+        dariUsulan: true,
+        keterangan: "dikenali dari daftar Pembayaran (data penerima sekarang sudah berubah/tidak ada)",
+      };
+    }
+    if (diUsulan.length > 1) keterangan = "rekening dipakai lebih dari satu penerima di daftar Pembayaran";
+    else if (diUsulan.length === 1) keterangan = "data di daftar Pembayaran tidak lengkap (NIK/nama/layanan)";
     return {
-      ...dasar,
-      hasil: rapikanLayanan(dipilih.layanan) === layanan ? HASIL_COCOK : HASIL_LAYANAN_BERBEDA,
-      dataDetailId: dipilih.id,
-      penerimaId: dipilih.penerimaId,
-      nik: dipilih.nik,
-      nama: dipilih.nama,
-      layananPenerima: dipilih.layanan,
-      kecamatan: dipilih.kecamatan,
-      kelurahan: dipilih.kelurahan,
-      namaBerbeda,
-      keterangan: "",
+      ...dasar, hasil: HASIL_TIDAK_DITEMUKAN, dataDetailId: null, penerimaId: null, nik: "", nama: "", layananPenerima: "",
+      kecamatan: "", kelurahan: "", namaBerbeda: false, dariUsulan: false, keterangan,
     };
   });
 }
@@ -173,5 +228,6 @@ export function ringkasanRealisasi(baris: BarisRealisasi[], totalBerkas: number 
     bedaTarif: baris.filter((x) => x.bedaTarif).length,
     gandaDiBerkas: baris.filter((x) => x.gandaDiBerkas).length,
     namaBerbeda: baris.filter((x) => x.namaBerbeda).length,
+    dariUsulan: baris.filter((x) => x.dariUsulan).length,
   };
 }

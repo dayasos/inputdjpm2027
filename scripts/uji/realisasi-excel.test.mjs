@@ -106,6 +106,18 @@ test("Perlu Diperiksa: layanan berbeda, tidak ditemukan, beda tarif, ganda; yang
   assert.equal(ws.getCell(6, 4).numFmt, "@");
 });
 
+test("R11: baris yang dikenali dari daftar Pembayaran ikut Bukti Salur (penerima) DAN tercantum di Perlu Diperiksa dengan alasannya", async () => {
+  const r11 = B(9, { nomorRekening: "44444444444444", namaBank: "WARGA ENAM", nik: "9990000000000006", nama: "WARGA ENAM", kecamatan: "MEDAN TUNTUNGAN", kelurahan: "KEL Z", dariUsulan: true });
+  const wb = await baca(await X.susunBuktiSalur({ ...DATA, baris: [BARIS[0], r11] }));
+  const bs = wb.getWorksheet("Bukti Salur");
+  assert.deepEqual([4, 5].map((r) => nilai(bs, r, 2)), ["WARGA SATU", "WARGA ENAM"]);
+  assert.equal(nilai(bs, 6, 8), 600000);
+  const p = wb.getWorksheet("Perlu Diperiksa");
+  assert.equal(nilai(p, 4, 2), "DIKENALI DARI DAFTAR PEMBAYARAN (DATA PENERIMA SEKARANG SUDAH BERUBAH/TIDAK ADA)");
+  assert.equal(nilai(p, 4, 8), "9990000000000006");
+  assert.equal(nilai(p, 5, 1), null);
+});
+
 test("Perlu Diperiksa: tulis 'Tidak ada' bila semuanya bersih", async () => {
   const bersih = { ...DATA, baris: [BARIS[0], BARIS[1]] };
   const ws = (await baca(await X.susunBuktiSalur(bersih))).getWorksheet("Perlu Diperiksa");

@@ -173,6 +173,70 @@ async function buatUsulan(pg, bulan, orang) {
   }
 }
 
+/** Daftar Pembayaran dengan rekening tertentu: [nik, nama, layanan, rekening]. */
+async function buatUsulanRek(pg, bulan, jenis, orang) {
+  const b = await pg.query(`insert into pembayaran_batch (tahun, bulan, jenis) values (2027, '${bulan}', '${jenis}') returning id`);
+  for (const [n, nama, layanan, rek] of orang) {
+    await pg.query(
+      `insert into pembayaran_baris (batch_id, tahun, nama, nik, layanan, layanan_kode, nomor_rekening, kecamatan, kelurahan, umur, jumlah_kotor, jkm, jkk, jumlah_potongan, jumlah_diterima)
+       values ($1, 2027, $2, $3, $4, 'X', $5, 'KEC USUL', 'KEL USUL', 40, 416800, 10000, 6800, 16800, 400000)`,
+      [b.rows[0].id, nama, n, layanan, rek],
+    );
+  }
+}
+
+test("R11: rekening yang tidak dikenali di data penerima SEKARANG dicari di daftar Pembayaran DJPM bulan itu (tepat satu = dikenali, ditandai)", opsi, async () => {
+  const pg = await siapkan();
+  // Rekening ...04 jadi dipakai DUA penerima Bilal di data sekarang (id 4 dan 9) -> data sekarang tidak bisa memilih.
+  await pg.exec("insert into data_detail values (9, 5009, 2027, 'WARGA SEMBILAN', 'WARGA SEMBILAN', '99900000000004', '${nik(9)}', 'BILAL JENAZAH', 'MEDAN AREA', 'K9')");
+  await buatUsulanRek(pg, "OKTOBER", "DJPM", [
+    [nik(20), "WARGA DUAPULUH", BILAL, "99900000000020"],          // sudah tidak ada di data sekarang -> COCOK dari daftar
+    [nik(21), "WARGA DUASATU", "IMAM MASJID", "9990 0000.000021"], // layanan lain + rekening berformat -> LAYANAN BERBEDA dari daftar
+    [nik(30), "ORANG LAIN", BILAL, "99900000000001"],              // rekening ini ADA di data sekarang (WARGA SATU) -> data sekarang menang
+    [nik(22), "DUA A", BILAL, "99900000000022"], [nik(23), "DUA B", BILAL, "99900000000022"],   // dua orang satu rekening -> tidak ditebak
+    ["123", "RUSAK", BILAL, "99900000000024"],                     // data daftar rusak -> tidak dipakai
+    [nik(4), "WARGA EMPAT", BILAL, "99900000000004"],              // memutus rekening ganda di data sekarang
+  ]);
+  await buatUsulanRek(pg, "NOVEMBER", "DJPM", [[nik(25), "BULAN LAIN", BILAL, "99900000000025"]]);
+  await buatUsulanRek(pg, "OKTOBER", "BPJS", [[nik(26), "DAFTAR BPJS", BILAL, "99900000000026"]]);
+  const isi = ["01", "20", "21", "22", "24", "25", "26", "04"].map((x) => m("999000000000" + x, "BANK " + x));
+  const p = await S.pratinjauRealisasiDjpm("utama", "OKTOBER", BILAL, isi, isi.length * 400000);
+  assert.equal(p.sukses, true, p.pesan);
+  assert.deepEqual(p.baris.map((b) => [b.nomorRekening.slice(-2), b.hasil, b.nik, b.dariUsulan, b.keterangan]), [
+    ["01", "COCOK", nik(1), false, ""],
+    ["20", "COCOK", nik(20), true, "dikenali dari daftar Pembayaran (data penerima sekarang sudah berubah/tidak ada)"],
+    ["21", "LAYANAN BERBEDA", nik(21), true, "dikenali dari daftar Pembayaran (data penerima sekarang sudah berubah/tidak ada)"],
+    ["22", "TIDAK DITEMUKAN", "", false, "rekening dipakai lebih dari satu penerima di daftar Pembayaran"],
+    ["24", "TIDAK DITEMUKAN", "", false, "data di daftar Pembayaran tidak lengkap (NIK/nama/layanan)"],
+    ["25", "TIDAK DITEMUKAN", "", false, ""],
+    ["26", "TIDAK DITEMUKAN", "", false, ""],
+    ["04", "COCOK", nik(4), true, "dikenali dari daftar Pembayaran (data penerima sekarang sudah berubah/tidak ada)"],
+  ]);
+  const b20 = p.baris[1];
+  assert.deepEqual([b20.nama, b20.layananPenerima, b20.kecamatan, b20.kelurahan, b20.penerimaId, b20.namaBerbeda], ["WARGA DUAPULUH", BILAL, "KEC USUL", "KEL USUL", null, true]);
+  assert.equal(p.ringkasan.dariUsulan, 3);
+  assert.deepEqual(p.ringkasan.penerima, { orang: 4, rupiah: 1600000 });
+  const r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", isi, isi.length * 400000);
+  assert.equal(r.sukses, true, r.pesan);
+  const a = await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL);
+  assert.deepEqual(a.baris.map((b) => b.dariUsulan), [false, true, true, false, false, false, false, true]);
+  const db = (await pg.query("select nik, data_detail_id, penerima_id, dari_usulan from realisasi_djpm_baris where nik = $1", [nik(20)])).rows[0];
+  assert.deepEqual([db.data_detail_id, db.penerima_id, db.dari_usulan], [null, null, true]);
+  const d = (await S.daftarRealisasiDjpm("utama", "OKTOBER")).daftar.find((x) => x.layanan === BILAL);
+  assert.equal(d.dariUsulan, 3);
+  // Rekap: Pak 20 diusulkan dan terealisasi (lewat NIK) -> bukan selisih. Pak 21 (usulan IMAM) terbayar di berkas BILAL.
+  const x = (await S.rekapRealisasiDjpm("utama", "OKTOBER", BILAL)).layanan.find((l) => l.layanan === BILAL);
+  assert.ok(!x.daftarDiusulkanTidakTerealisasi.some((o) => o.nik === nik(20)));
+  assert.ok(!x.daftarTerealisasiTidakDiusulkan.some((o) => o.nik === nik(20)));
+});
+
+test("R11: tanpa daftar Pembayaran bulan itu, perilaku lama tetap (rekening tak dikenal = TIDAK DITEMUKAN)", opsi, async () => {
+  await siapkan();
+  const p = await S.pratinjauRealisasiDjpm("utama", "OKTOBER", BILAL, [m("99900000000020", "X")], 400000);
+  assert.deepEqual(p.baris.map((b) => [b.hasil, b.dariUsulan]), [["TIDAK DITEMUKAN", false]]);
+  assert.equal(p.ringkasan.dariUsulan, 0);
+});
+
 test("hanya Admin Utama: semua aksi ditolak untuk peran lain dan tanpa sesi, tanpa menulis", opsi, async () => {
   const pg = await siapkan();
   await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", BERKAS, TOTAL);
@@ -281,15 +345,27 @@ test("R5: bulan+layanan yang sudah ada WAJIB konfirmasi ganti; ganti = hapus + t
   assert.equal(await jumlah(pg, "realisasi_djpm"), 2);
 });
 
+test("data penerima RUSAK (NIK bukan 16 digit) tidak menggagalkan seluruh berkas: barisnya TIDAK DITEMUKAN dengan keterangan, sisanya tersimpan", opsi, async () => {
+  await siapkan();
+  const isi = [m("99900000000001", "WARGA SATU"), m("99900000000007", "WARGA TUJUH")];
+  const p = await S.pratinjauRealisasiDjpm("utama", "OKTOBER", BILAL, isi, 800000);
+  assert.equal(p.sukses, true, p.pesan);
+  assert.deepEqual(p.baris.map((b) => [b.hasil, b.nik, b.keterangan]), [["COCOK", nik(1), ""], ["TIDAK DITEMUKAN", "", "data penerima tidak lengkap (NIK/nama/layanan)"]]);
+  const r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", isi, 800000);
+  assert.equal(r.sukses, true, r.pesan);
+  assert.deepEqual((await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL)).baris.map((b) => b.hasil), ["COCOK", "TIDAK DITEMUKAN"]);
+});
+
 test("ganti yang GAGAL di tengah (batasan database) mengembalikan data lama utuh; log galat tanpa NIK/nama/rekening", opsi, async () => {
   const pg = await siapkan();
   await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "lama.xlsx", BERKAS, TOTAL);
-  // WARGA TUJUH ber-NIK pendek (data rusak): batasan 'dikenali_lengkap' menolak baris COCOK-nya SETELAH data lama dihapus di transaksi yang sama.
+  // Pemicu uji menolak SETIAP sisipan baris realisasi: kegagalan terjadi SETELAH data lama dihapus di transaksi yang sama.
+  await pg.exec("create function uji_gagal() returns trigger language plpgsql as $$ begin raise exception 'gagal uji sisip baris'; end $$; create trigger uji_gagal before insert on realisasi_djpm_baris for each row execute function uji_gagal();");
   const catatan = [];
   const asli = console.error;
   console.error = (...a) => catatan.push(a.map(String).join(" "));
   let r;
-  try { r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "baru.xlsx", [m("99900000000007", "WARGA TUJUH")], 400000, true); } finally { console.error = asli; }
+  try { r = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "baru.xlsx", [m("99900000000001", "WARGA SATU")], 400000, true); } finally { console.error = asli; }
   assert.equal(r.sukses, false);
   assert.match(r.pesan, /Terjadi kesalahan/);
   assert.doesNotMatch(r.pesan, /9990|WARGA|1271A/);
@@ -384,7 +460,8 @@ test("rekap: rekening penerima diperbaiki (Proses Retur) di antara usulan dan re
 
 test("rekap: rekening yang sama muncul dua kali di berkas (transfer ganda) = 1 orang, tetapi rupiahnya dijumlah dan sama dengan daftar tersimpan", opsi, async () => {
   const pg = await siapkan();
-  await buatUsulan(pg, "OKTOBER", [[1, BILAL]]);
+  // Pak 1 diusulkan di IMAM MASJID, tetapi ditransfer DUA KALI lewat berkas BILAL.
+  await buatUsulan(pg, "OKTOBER", [[1, "IMAM MASJID"]]);
   const ganda = [m("99900000000001", "WARGA SATU"), m("99900000000001", "WARGA SATU")];
   const s = await S.simpanRealisasiDjpm("utama", "OKTOBER", BILAL, TGL, "b.xlsx", ganda, 800000);
   assert.equal(s.sukses, true, s.pesan);
@@ -392,6 +469,9 @@ test("rekap: rekening yang sama muncul dua kali di berkas (transfer ganda) = 1 o
   assert.deepEqual([x.realisasi.orang, x.realisasi.rupiah], [1, 800000]);
   const d = (await S.daftarRealisasiDjpm("utama", "OKTOBER")).daftar.find((l) => l.layanan === BILAL);
   assert.equal(d.penerima.rupiah, x.realisasi.rupiah);
+  // Catatan "dibayar di" pada rincian IMAM MASJID menyebut BILAL sekali saja (bukan dua kali)
+  const imam = (await S.rekapRealisasiDjpm("utama", "OKTOBER", "IMAM MASJID")).layanan.find((l) => l.layanan === "IMAM MASJID");
+  assert.deepEqual(imam.daftarDiusulkanTidakTerealisasi.map((o) => o.dibayarDi), [[BILAL]]);
 });
 
 test("pratinjau memberi tahu bila realisasi sudah ada dan bila daftar Pembayaran bulan itu sudah dibuat", opsi, async () => {

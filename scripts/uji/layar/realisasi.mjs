@@ -24,6 +24,8 @@ const LAYANAN = ["BILAL JENAZAH", "IMAM MASJID"];
 const calon = (id, rek, nama, layanan) => ({ id, penerimaId: 5000 + id, nomorRekening: rek, nama, namaRekening: nama, nik: "99900000000" + String(id).padStart(5, "0"), layanan, kecamatan: "MEDAN SELAYANG", kelurahan: "ASAM KUMBANG" });
 const MASTER = [calon(1, "99900000000001", "WARGA SATU", "BILAL JENAZAH"), calon(2, "99900000000002", "WARGA DUA", "BILAL JENAZAH"), calon(3, "99900000000003", "WARGA TIGA", "IMAM MASJID")];
 const USULAN = { "BILAL JENAZAH": [1, 2, 4], "IMAM MASJID": [3] }; // id penerima yang diusulkan (4 = tidak ada di berkas)
+// R11: daftar Pembayaran bulan itu memuat penerima yang SUDAH TIDAK ADA di data sekarang (rekening ...09).
+const USULAN_REK = [{ dataDetailId: null, nik: "9990000000009999", nama: "WARGA SEMBILAN", layanan: "BILAL JENAZAH", kecamatan: "MEDAN SELAYANG", kelurahan: "ASAM KUMBANG", nomorRekening: "99900000000009" }];
 const simpanan = new Map(); // "BULAN|LAYANAN" -> { kepala, baris }
 let usulanAda = true;
 const lambat = new Map();
@@ -36,14 +38,14 @@ function jawab(a, argsMentah) {
   const [bulan, layanan] = args;
   if (a === "pratinjauRealisasiDjpm") {
     const m = periksaMasukanRealisasi(args[2], args[3]); if (m.pesan) return { sukses: false, pesan: m.pesan };
-    const baris = cocokkanRealisasi(m.daftar, MASTER, layanan);
+    const baris = cocokkanRealisasi(m.daftar, MASTER, layanan, usulanAda ? USULAN_REK : []);
     const k = simpanan.get(bulan + "|" + layanan);
     return { sukses: true, tahun: 2027, bulan, layanan, baris, ringkasan: ringkasanRealisasi(baris, m.totalBerkas), sudahAda: k ? k.kepala : null, daftarPembayaranAda: usulanAda };
   }
   if (a === "simpanRealisasiDjpm") {
     const [, , tanggal, nama, daftar, total, ganti] = args;
     const m = periksaMasukanRealisasi(daftar, total); if (m.pesan) return { sukses: false, pesan: m.pesan };
-    const baris = cocokkanRealisasi(m.daftar, MASTER, layanan);
+    const baris = cocokkanRealisasi(m.daftar, MASTER, layanan, usulanAda ? USULAN_REK : []);
     const r = ringkasanRealisasi(baris, m.totalBerkas);
     if (m.totalBerkas !== null && m.totalBerkas !== r.totalTerbaca) return { sukses: false, pesan: "Jumlah yang terbaca tidak sama dengan total di berkas." };
     const kunci = bulan + "|" + layanan;
@@ -340,6 +342,19 @@ try {
   await klik("#realisasi-muat-ulang"); await tidur(800);
   cek("Daftar Pembayaran DJPM belum dibuat: rekap memberi tahu", /belum dibuat/.test(await teks("#realisasi-rekap")), await teks("#realisasi-rekap"));
   usulanAda = true;
+
+  // ---- R11: dikenali dari daftar Pembayaran
+  await atur("realisasi-bulan", "OKTOBER");
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await pilihBerkas({ baris: [["99900000000009", "WARGA SEMBILAN", "400,000.00"], ["99900000000001", "WARGA SATU", "400,000.00"]], total: "800,000.00" });
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await proses();
+  const isiR11 = await barisTeks("#realisasi-isi");
+  cek("R11: rekening yang tidak ada di data sekarang dikenali dari daftar Pembayaran (COCOK + tanda), dihitung sebagai penerima", /WARGA SEMBILAN ?dikenali dari daftar Pembayaran \(data penerima sekarang sudah berubah\/tidak ada\) 99900000000009 400\.000 COCOK WARGA SEMBILAN 9990000000009999/.test(isiR11) && /Cocok ?2 orang/.test(await teks("#realisasi-ringkasan")), isiR11 + " || " + await teks("#realisasi-ringkasan"));
+  cek("  peringatan menyebut 1 baris dikenali dari daftar Pembayaran bulan itu", /1 baris rekeningnya tidak ada lagi di data penerima sekarang .* dikenali dari daftar Pembayaran DJPM bulan OKTOBER/.test(await js("document.getElementById('realisasi-hasil').textContent")));
+  await klik("#realisasi-saring"); await tidur(200);
+  cek("  saringan 'perlu diperiksa' memuat baris itu (dan menyembunyikan baris COCOK biasa)", (await js("document.querySelectorAll('#realisasi-isi tr').length")) === 1 && /WARGA SEMBILAN/.test(await teks("#realisasi-isi")));
+  await klik("#realisasi-reset"); await tidur(300);
 
   // ---- tab Pembayaran tetap berfungsi
   await klik("#tools-tab-pembayaran");
