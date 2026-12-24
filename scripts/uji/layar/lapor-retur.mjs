@@ -17,6 +17,10 @@ const chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", `--remote-debug
 const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
 let ws, id = 0; const tunggu = new Map(); const galatJs = []; const aksi = []; const kirimanSimpan = []; const kirimanBatal = [];
 let peran = "UTAMA";
+let modeKendala = false;     // laporan berstatus KENDALA (Perbaikan ke-1) milik pengguna: uji sel Status + Perbarui laporan
+const kirimanPerbarui = [];  // argumen perbaruiLaporRetur
+let gagalPerbarui = null;
+let sesudahPerbarui = false; // laporan KENDALA sudah diperbarui: DIUSULKAN, masih tertaut Perbaikan ke-1, tidak boleh dibatalkan (server: bolehBatal false)
 let sudahLapor = false;       // setelah simpan berhasil: penerima 1 berstatus sudah dilaporkan
 let gagalSimpan = null;       // bila diisi: jawaban simpan dibuat gagal
 let gagalkanBaca = false;     // putuskan daftarReturWilayahSaya/daftarLaporReturSaya (uji Muat ulang saat sinyal putus)
@@ -37,7 +41,8 @@ const BARIS = () => [
   { no: 2, nik: "9990000000000002", nikValid: true, nama: "WARGA DUA", layanan: "IMAM MASJID", kecamatan: "MEDAN AREA", kelurahan: "KEL B", rekeningLama: "22345678901234", namaRekeningBank: "WARGA DUA", noKontak: "", statusPenerima: "TIDAK AKTIF", aktif: false, laporan: null },
   { no: 3, nik: "9990000000000003", nikValid: true, nama: "WARGA TIGA", layanan: "IMAM MASJID", kecamatan: "MEDAN AREA", kelurahan: "KEL C", rekeningLama: "32345678901234", namaRekeningBank: "WARGA TIGA", noKontak: "", statusPenerima: "AKTIF", aktif: true, laporan: { id: 9, status: "DIPROSES", pelapor: "LAIN", tanggal: "20-12-2026 08:00" } },
 ];
-const LAPORAN = () => (sudahLapor ? [{ id: 1, nik: "9990000000000001", nama: "WARGA SATU", layanan: "IMAM MASJID", kecamatan: "MEDAN AREA", kelurahan: "KEL A", rekeningLama: "12345678901234", jenisPerbaikan: "REKENING SALAH", rekeningBaru: "99999999999999", namaPadaRekening: "WARGA SATU", noKontak: "0800", keterangan: "", pelapor: "PETUGAS UJI", jabatanPelapor: "Staf", status: "DIUSULKAN", tanggal: "22-12-2026 10:00", berkasKtp: "https://drive.google.com/file/d/AAA/view", berkasBuku: "https://drive.google.com/file/d/BBB/view", milikSaya: true, bolehBatal: true }] : []);
+const LAPORAN_KENDALA = () => [{ id: 5, nik: "9990000000000001", nama: "WARGA SATU", layanan: "IMAM MASJID", kecamatan: "MEDAN AREA", kelurahan: "KEL A", rekeningLama: "12345678901234", namaRekeningBank: "WARGA SATU", jenisPerbaikan: "REKENING SALAH", rekeningBaru: "99999999999999", namaPadaRekening: "WARGA SATU", noKontak: "0800", keterangan: "", pelapor: "PETUGAS UJI", jabatanPelapor: "Staf", status: "KENDALA", perbaikanKe: 1, kendala: "REKENING DALAM STATUS DORMAN", catatanAdmin: "Mohon aktivasi dulu", statusAt: "23-12-2026 09:00", tanggal: "22-12-2026 10:00", berkasKtp: "", berkasBuku: "", milikSaya: true, bolehBatal: false, bolehPerbarui: true }];
+const LAPORAN = () => (modeKendala ? LAPORAN_KENDALA() : sesudahPerbarui ? LAPORAN_KENDALA().map((l) => ({ ...l, status: "DIUSULKAN", kendala: "", catatanAdmin: "", statusAt: "", bolehBatal: false, bolehPerbarui: false })) : sudahLapor ? [{ id: 1, nik: "9990000000000001", nama: "WARGA SATU", layanan: "IMAM MASJID", kecamatan: "MEDAN AREA", kelurahan: "KEL A", rekeningLama: "12345678901234", jenisPerbaikan: "REKENING SALAH", rekeningBaru: "99999999999999", namaPadaRekening: "WARGA SATU", noKontak: "0800", keterangan: "", pelapor: "PETUGAS UJI", jabatanPelapor: "Staf", status: "DIUSULKAN", tanggal: "22-12-2026 10:00", berkasKtp: "https://drive.google.com/file/d/AAA/view", berkasBuku: "https://drive.google.com/file/d/BBB/view", milikSaya: true, bolehBatal: true }] : []);
 
 function jawab(a, args) {
   if (a === "pulihkanSesi") return { sukses: true, token: "TOKEN-UJI", username: "petugas", role: peran, kecamatan: "", userId: "", profileBelumDiisi: false, profil: { namaLengkap: "UJI", nomorHp: "0800", jabatan: "Uji" } };
@@ -53,6 +58,7 @@ function jawab(a, args) {
     return { sukses: true, boleh: false, kode: "BUKAN_RETUR", pesan: "NIK " + nik + " Atas Nama ORANG LAIN tidak termasuk sebagai Data Retur", nama: "ORANG LAIN" };
   }
   if (a === "simpanLaporRetur") { kirimanSimpan.push(args); if (gagalSimpan) return gagalSimpan; sudahLapor = true; return { sukses: true, id: 1, pesan: "Laporan retur untuk WARGA SATU tersimpan." }; }
+  if (a === "perbaruiLaporRetur") { kirimanPerbarui.push(args); if (gagalPerbarui) return gagalPerbarui; modeKendala = false; sesudahPerbarui = true; return { sukses: true, pesan: "Laporan diperbarui." }; }
   if (a === "batalkanLaporRetur") { kirimanBatal.push(args); sudahLapor = false; return { sukses: true, pesan: "Laporan dibatalkan." }; }
   return { sukses: true };
 }
@@ -311,6 +317,54 @@ try {
   await js("document.getElementById('retur-tab-lapor').click(); true");
   await tungguSampai("document.querySelectorAll('#lapor-tabel-laporan tbody tr').length === 1", "laporan (UTAMA)");
   cek("Admin Utama: tautan Drive KTP dan Buku Rekening tampil (rel noopener, tab baru)", await js("(() => { const a = [...document.querySelectorAll('#lapor-tabel-laporan a')]; return a.length === 2 && a.every((x) => x.target === '_blank' && /noopener/.test(x.rel) && x.href.startsWith('https://drive.google.com/')); })()"));
+
+  // ---- Laporan KENDALA: sel Status + Perbarui laporan (plan-proses-retur 7.4, K10)
+  modeKendala = true; sudahLapor = false;
+  await masuk("KECAMATAN");
+  await js("document.getElementById('tab-retur-kematian').click(); true");
+  await js("document.getElementById('retur-tab-lapor').click(); true");
+  await tungguSampai("document.querySelectorAll('#lapor-tabel-laporan tbody tr').length === 1", "laporan KENDALA");
+  cek("KENDALA: lencana status + 'Kendala: REKENING DALAM STATUS DORMAN' + catatan admin + tanggal status tampil", await js("(() => { const t = document.getElementById('lapor-tabel-laporan').textContent; return t.includes('KENDALA') && t.includes('Kendala: REKENING DALAM STATUS DORMAN') && t.includes('Catatan: Mohon aktivasi dulu') && t.includes('23-12-2026 09:00'); })()"));
+  cek("  tombol 'Perbarui laporan' ada, tombol Batalkan tidak ada", await js("(() => { const b = [...document.querySelectorAll('#lapor-tabel-laporan button')].map((x) => x.textContent.trim()); return b.includes('Perbarui laporan') && !b.includes('Batalkan'); })()"));
+  await foto("djpm_lapor_kendala.png");
+  await js("[...document.querySelectorAll('#lapor-tabel-laporan button')].find((x) => x.textContent.trim() === 'Perbarui laporan').click(); true");
+  await tungguSampai("!!document.getElementById('lapor-form')", "form perbarui");
+  cek("Perbarui: formulir terbuka terisi (jenis, rekening baru, nama rekening), judul 'Perbarui Laporan Retur', tombol 'Kirim Perbaikan', kotak kendala tampil", await js("(() => { const f = document.getElementById('lapor-form'); return f.textContent.includes('Perbarui Laporan Retur') && document.getElementById('lapor-jenis').value === 'REKENING SALAH' && document.getElementById('lapor-rekening-baru').value === '99999999999999' && document.getElementById('lapor-nama-rekening').value === 'WARGA SATU' && /Kirim Perbaikan/.test(document.getElementById('lapor-kirim').textContent) && !!document.getElementById('lapor-form-kendala') && document.getElementById('lapor-form-kendala').textContent.includes('REKENING DALAM STATUS DORMAN'); })()"));
+  // satu berkas saja ditolak
+  await pilihBerkas("lapor-file-ktp", fKtp);
+  await tungguSampai("document.getElementById('lapor-status-ktp').textContent.includes('siap dikirim')", "ktp siap");
+  await js("document.getElementById('lapor-kirim').click(); true");
+  cek("  hanya satu berkas dipilih: ditolak dengan pesan 'KTP DAN Foto Buku Rekening', tanpa kiriman", (await teks("lapor-form-galat")).includes("Foto KTP DAN Foto Buku Rekening") && kirimanPerbarui.length === 0);
+  // keduanya -> kirim dengan berkas
+  await pilihBerkas("lapor-file-buku_rekening", fBuku);
+  await tungguSampai("document.getElementById('lapor-status-buku_rekening').textContent.includes('siap dikirim')", "buku siap");
+  await js("document.getElementById('lapor-kirim').click(); true");
+  await tungguSampai("document.getElementById('modal-konfirm-btn-ya').getBoundingClientRect().width > 0", "dialog perbarui");
+  cek("  dialog: judul perbaikan, menyebut 'kembali berstatus DIUSULKAN' dan 'Berkas lama dibuang dari Drive'", (await teks("modal-konfirm-pesan")).includes("kembali berstatus DIUSULKAN") && (await teks("modal-konfirm-pesan")).includes("Berkas lama dibuang"));
+  await js("document.getElementById('modal-konfirm-btn-ya').click(); true");
+  await tungguSampai("!document.getElementById('lapor-form')", "form tertutup");
+  cek("  kirim dengan 2 berkas: perbaruiLaporRetur menerima id 5, isian, dan 2 berkas base64", kirimanPerbarui.length === 1 && kirimanPerbarui[0][0] === 5 && kirimanPerbarui[0][1].nik === "9990000000000001" && !!kirimanPerbarui[0][2] && !!kirimanPerbarui[0][2].KTP && !!kirimanPerbarui[0][2].BUKU_REKENING, JSON.stringify(kirimanPerbarui[0] || {}).slice(0, 200));
+  // ulang tanpa berkas -> berkas null
+  modeKendala = true; gagalPerbarui = { sukses: false, pesan: "Laporan sudah tidak berstatus KENDALA." };
+  await js("document.getElementById('lapor-segarkan').click(); true");
+  await tungguSampai("[...document.querySelectorAll('#lapor-tabel-laporan button')].some((x) => x.textContent.trim() === 'Perbarui laporan')", "tombol perbarui lagi");
+  await js("[...document.querySelectorAll('#lapor-tabel-laporan button')].find((x) => x.textContent.trim() === 'Perbarui laporan').click(); true");
+  await tungguSampai("!!document.getElementById('lapor-form')", "form perbarui 2");
+  await js("document.getElementById('lapor-kirim').click(); true");
+  await tungguSampai("document.getElementById('modal-konfirm-btn-ya').getBoundingClientRect().width > 0", "dialog perbarui 2");
+  cek("Perbarui tanpa berkas: dialog menyebut 'Berkas lama tetap dipakai'", (await teks("modal-konfirm-pesan")).includes("Berkas lama tetap dipakai"));
+  await js("document.getElementById('modal-konfirm-btn-ya').click(); true");
+  await tungguSampai("document.getElementById('lapor-form-galat').textContent.includes('sudah tidak berstatus KENDALA')", "pesan gagal perbarui");
+  cek("  server menolak: pesan tampil, formulir tetap terbuka; berkas dikirim null", kirimanPerbarui.length === 2 && kirimanPerbarui[1][2] === null && await tampil("lapor-form"));
+  gagalPerbarui = null;
+  await js("document.getElementById('lapor-kirim').click(); true");
+  await tungguSampai("document.getElementById('modal-konfirm-btn-ya').getBoundingClientRect().width > 0", "dialog perbarui 3");
+  await js("document.getElementById('modal-konfirm-btn-ya').click(); true");
+  await tungguSampai("!document.getElementById('lapor-form')", "form tertutup 2");
+  cek("  kirim ulang berhasil: formulir tertutup, laporan kembali tampil (bukan KENDALA lagi)", kirimanPerbarui.length === 3 && !(await js("document.getElementById('lapor-tabel-laporan').textContent.includes('Kendala:')")));
+  await tungguSampai("document.getElementById('lapor-tabel-laporan').textContent.includes('menunggu proses ulang')", "keterangan menunggu proses ulang");
+  cek("  sesudah diperbarui: keterangan 'Diperbarui setelah kendala Perbaikan ke-1; menunggu proses ulang.' dan TIDAK ada tombol Batalkan", (await js("document.getElementById('lapor-tabel-laporan').textContent")).includes("Diperbarui setelah kendala Perbaikan ke-1; menunggu proses ulang.") && !(await js("[...document.querySelectorAll('#lapor-tabel-laporan button')].some((x) => x.textContent.trim() === 'Batalkan')")));
+  modeKendala = false; sudahLapor = false; sesudahPerbarui = false;
 
   // ---- Keluar saat skrip Lapor Retur masih dimuat: layar tidak dibangun untuk pengguna yang sudah keluar, tanpa permintaan ke server
   await kirim("Network.enable"); await kirim("Network.setCacheDisabled", { cacheDisabled: true }); await kirim("Network.setBypassServiceWorker", { bypass: true });   // skrip harus benar-benar diambil ulang lewat jaringan (tertunda), bukan dari cache/service worker

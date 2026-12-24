@@ -77,22 +77,29 @@ const TEKS_STATUS_LAPOR: Record<string, string> = {
   "SUDAH DIBAYARKAN": "PERBAIKAN RETUR SUDAH DIBAYARKAN",
 };
 
-/** Peta NIK -> status laporan aktif untuk satu bulan. */
-async function statusLaporanBulan(bulan: string): Promise<Map<string, string>> {
+type StatusLaporan = { status: string; kendala: string };
+
+/** Peta NIK -> status laporan aktif (dan alasan kendala bila ada) untuk satu bulan. */
+async function statusLaporanBulan(bulan: string): Promise<Map<string, StatusLaporan>> {
   const rows = await sql`
-    select nik, status from lapor_retur
+    select nik, status, kendala from lapor_retur
     where tahun = ${TAHUN_AKTIF} and bulan = ${bulan} and status <> 'DIBATALKAN'
   `;
-  const peta = new Map<string, string>();
-  for (const r of rows) peta.set(String(r.nik), String(r.status));
+  const peta = new Map<string, StatusLaporan>();
+  for (const r of rows) peta.set(String(r.nik), { status: String(r.status), kendala: String(r.kendala ?? "") });
   return peta;
 }
 
-/** Status yang ditampilkan/diunduh untuk satu baris retur. Baris tanpa NIK (tidak cocok) tidak pernah punya laporan. */
-function statusTampil(nik: unknown, statusTersimpan: unknown, peta: Map<string, string>): string {
+/**
+ * Status yang ditampilkan/diunduh untuk satu baris retur. Baris tanpa NIK (tidak cocok) tidak pernah punya laporan.
+ * Laporan KENDALA menyertakan alasannya: "PERBAIKAN RETUR TERKENDALA: REKENING DALAM STATUS DORMAN" (plan-proses-retur 7.5).
+ */
+function statusTampil(nik: unknown, statusTersimpan: unknown, peta: Map<string, StatusLaporan>): string {
   const n = String(nik ?? "");
   const lapor = n ? peta.get(n) : undefined;
-  return lapor ? (TEKS_STATUS_LAPOR[lapor] || lapor) : String(statusTersimpan ?? "");
+  if (!lapor) return String(statusTersimpan ?? "");
+  const teks = TEKS_STATUS_LAPOR[lapor.status] || lapor.status;
+  return lapor.status === "KENDALA" && lapor.kendala ? `${teks}: ${lapor.kendala}` : teks;
 }
 
 async function jumlahLaporanBulan(bulan: string): Promise<number> {
@@ -101,6 +108,25 @@ async function jumlahLaporanBulan(bulan: string): Promise<number> {
   `;
   return Number(r[0]?.n ?? 0);
 }
+
+/**
+ * K14 (plan-proses-retur): laporan bulan itu yang sudah DIPROSES, TERKENDALA, atau SUDAH DIBAYARKAN, ditambah laporan yang pernah masuk
+ * gelombang perbaikan (daftar beku bendahara memuat NIK dari Data Retur bulan ini). Selama ada, Data Retur bulan itu tidak boleh diganti/dihapus:
+ * Proses Retur dan Excel bendahara bergantung padanya. Laporan yang masih DIUSULKAN (belum pernah diproses) tidak menghalangi.
+ */
+// deno-lint-ignore no-explicit-any
+async function jumlahLaporanTerproses(db: any, bulan: string): Promise<number> {
+  const r = await db`
+    select count(*)::int as n from lapor_retur l
+    where l.tahun = ${TAHUN_AKTIF} and l.bulan = ${bulan}
+      and (l.status in ('DIPROSES', 'KENDALA', 'SUDAH DIBAYARKAN')
+           or (l.status <> 'DIBATALKAN' and exists (select 1 from retur_perbaikan_baris b where b.laporan_id = l.id)))
+  `;
+  return Number(r[0]?.n ?? 0);
+}
+
+const pesanTerproses = (aksi: string, bulan: string, n: number) =>
+  `Data retur bulan ${bulan} tidak dapat ${aksi}: sudah ada ${n} laporan yang diproses, terkendala, atau dibayarkan. Selesaikan atau batalkan prosesnya di tab Proses Retur lebih dulu.`;
 
 async function dataTersimpan(bulan: string) {
   const rows = await sql`
@@ -111,7 +137,10 @@ async function dataTersimpan(bulan: string) {
   `;
   if (rows.length === 0) return null;
   const r = rows[0];
-  return { jumlah: Number(r.jumlah), namaBerkas: r.nama_berkas, dibuatOleh: r.dibuat_oleh, dibuatAt: r.dibuat_at, laporan: await jumlahLaporanBulan(bulan) };
+  return {
+    jumlah: Number(r.jumlah), namaBerkas: r.nama_berkas, dibuatOleh: r.dibuat_oleh, dibuatAt: r.dibuat_at,
+    laporan: await jumlahLaporanBulan(bulan), terproses: await jumlahLaporanTerproses(sql, bulan),
+  };
 }
 
 /** Cocokkan tanpa menulis apa pun. */
@@ -145,6 +174,7 @@ export async function simpanReturBulanan(token: string, bulan: unknown, namaBerk
     if (sudahAda && timpa !== true) {
       return { sukses: false, perluKonfirmasi: true, sudahAda, pesan: `Data retur bulan ${b} sudah ada (${sudahAda.jumlah} baris).` };
     }
+    if (sudahAda && timpa === true && sudahAda.terproses > 0) throw new GalatBisnis(pesanTerproses("diganti", b, sudahAda.terproses));
     const baris = cocokkan(masukan.daftar, await calonPenerima(masukan.daftar));
     const isi = baris.map((r) => ({
       no: r.no,
@@ -166,7 +196,12 @@ export async function simpanReturBulanan(token: string, bulan: unknown, namaBerk
     // deno-lint-ignore no-explicit-any
     await sql.begin(async (trx: any) => {
       // Hanya menghapus bila user sudah menyetujui timpa. Tanpa itu, simpan ganda yang berbarengan ditolak batasan unik (tahun, bulan).
-      if (timpa === true) await trx`delete from retur_bulan where tahun = ${TAHUN_AKTIF} and bulan = ${b}`;
+      if (timpa === true) {
+        // Cek ulang DI DALAM transaksi: laporan bisa diproses admin lain sesudah pemeriksaan awal (K14).
+        const n = await jumlahLaporanTerproses(trx, b);
+        if (n > 0) throw new GalatBisnis(pesanTerproses("diganti", b, n));
+        await trx`delete from retur_bulan where tahun = ${TAHUN_AKTIF} and bulan = ${b}`;
+      }
       const kepala = await trx`
         insert into retur_bulan (tahun, bulan, nama_berkas, dibuat_oleh_akun_id, dibuat_oleh)
         values (${TAHUN_AKTIF}, ${b}, ${String(namaBerkas ?? "").trim().slice(0, 200)}, ${sesi.akunId}, ${sesi.username})
@@ -199,7 +234,10 @@ export async function daftarReturBulanan(token: string) {
         (count(*) filter (where b.hasil_cocok = ${HASIL_COCOK}))::int as cocok,
         (count(*) filter (where b.hasil_cocok = ${HASIL_NAMA_BERBEDA}))::int as nama_berbeda,
         (count(*) filter (where b.hasil_cocok = ${HASIL_TIDAK_DITEMUKAN}))::int as tidak_ditemukan,
-        (select count(*)::int from lapor_retur l where l.tahun = h.tahun and l.bulan = h.bulan and l.status <> 'DIBATALKAN') as laporan
+        (select count(*)::int from lapor_retur l where l.tahun = h.tahun and l.bulan = h.bulan and l.status <> 'DIBATALKAN') as laporan,
+        (select count(*)::int from lapor_retur l where l.tahun = h.tahun and l.bulan = h.bulan
+           and (l.status in ('DIPROSES', 'KENDALA', 'SUDAH DIBAYARKAN')
+                or (l.status <> 'DIBATALKAN' and exists (select 1 from retur_perbaikan_baris b2 where b2.laporan_id = l.id)))) as terproses
       from retur_bulan h left join retur_bulan_baris b on b.retur_bulan_id = h.id
       where h.tahun = ${TAHUN_AKTIF}
       group by h.id
@@ -214,6 +252,7 @@ export async function daftarReturBulanan(token: string) {
       namaBerbeda: Number(r.nama_berbeda),
       tidakDitemukan: Number(r.tidak_ditemukan),
       laporan: Number(r.laporan),
+      terproses: Number(r.terproses),
     }));
     daftar.sort((x, y) => BULAN_VALID.indexOf(x.bulan) - BULAN_VALID.indexOf(y.bulan));
     return { sukses: true, tahun: TAHUN_AKTIF, daftar };
@@ -287,7 +326,13 @@ export async function hapusReturBulanan(token: string, bulan: unknown) {
   const b = bulanSah(bulan);
   if (!b) return { sukses: false, pesan: PESAN_BULAN };
   try {
-    const rows = await sql`delete from retur_bulan where tahun = ${TAHUN_AKTIF} and bulan = ${b} returning id`;
+    // deno-lint-ignore no-explicit-any
+    const rows = await sql.begin(async (trx: any) => {
+      // K14: cek dan hapus dalam SATU transaksi agar laporan yang baru diproses admin lain tidak terlewat.
+      const n = await jumlahLaporanTerproses(trx, b);
+      if (n > 0) throw new GalatBisnis(pesanTerproses("dihapus", b, n));
+      return await trx`delete from retur_bulan where tahun = ${TAHUN_AKTIF} and bulan = ${b} returning id`;
+    });
     if (rows.length === 0) return { sukses: false, pesan: `Data retur bulan ${b} tidak ditemukan.` };
     // Laporan retur bulan itu TIDAK ikut terhapus (tabel lapor_retur tidak punya foreign key ke retur_bulan).
     console.log(`returBulanan.hapus: ${b} ${TAHUN_AKTIF} oleh ${akses.sesi.username}`);

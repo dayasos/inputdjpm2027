@@ -23,6 +23,7 @@ import { formatTanggalWaktuWIB } from "../_shared/tanggal.ts";
 const PESAN_TOLAK = "Lapor Retur hanya untuk Admin Utama, akun Kecamatan, dan akun Kemenag.";
 const PESAN_GALAT = "Terjadi kesalahan saat memproses Lapor Retur. Silakan coba lagi.";
 const PESAN_BULAN = "Bulan retur tidak valid.";
+const PESAN_PERNAH_DIPROSES = "Laporan ini pernah diproses Admin Utama sehingga tidak dapat dibatalkan. Bila perlu diubah, hubungi Admin Utama.";
 const PESAN_NIK = "NIK harus 16 digit angka. Bila NIK di data penerima tidak 16 digit, perbaiki data penerima lebih dahulu.";
 
 /** Daftar tetap jenis perbaikan (K3). `rekeningBaru` = isian Rekening Baru wajib (K10). Layar membaca daftar ini dari getKonteksLaporRetur. */
@@ -267,6 +268,23 @@ export async function periksaNikLaporRetur(token: string, bulan: unknown, nik: u
   }
 }
 
+/** Validasi isian pelapor, dipakai laporan baru DAN perbarui laporan (satu aturan). Melempar GalatLapor dengan pesan siap tampil. */
+function validasiIsian(x: Record<string, unknown>) {
+  const jenis = JENIS_PERBAIKAN.find((j) => j.kode === String(x.jenisPerbaikan ?? "").toUpperCase().trim());
+  if (!jenis) throw new GalatLapor("Jenis perbaikan tidak valid.");
+  const namaPadaRekening = teksBesar(x.namaPadaRekening, BATAS_NAMA);
+  if (!namaPadaRekening) throw new GalatLapor("Nama pada rekening wajib diisi.");
+  const namaPelapor = teksBesar(x.namaPelapor, BATAS_NAMA);
+  if (!namaPelapor) throw new GalatLapor("Nama pelapor wajib diisi.");
+  let rekeningBaru = "";
+  if (jenis.rekeningBaru) {
+    rekeningBaru = String(x.rekeningBaru ?? "").replace(/\s+/g, "");
+    if (!/^[0-9]{14}$/.test(rekeningBaru)) throw new GalatLapor("Rekening baru harus 14 digit angka.");
+  }
+  const noKontak = String(x.noKontak ?? "").replace(/[^0-9+]/g, "").slice(0, 20);
+  return { jenis, namaPadaRekening, namaPelapor, rekeningBaru, noKontak };
+}
+
 type Berkas = { mimeType: string; dataBase64: string };
 
 function periksaBerkas(berkas: unknown): Record<(typeof NAMA_BERKAS)[number], Berkas> {
@@ -321,18 +339,7 @@ export async function simpanLaporRetur(token: string, isian: unknown, berkas: un
   let folderId = "";
   try {
     // 1. Validasi isian
-    const jenis = JENIS_PERBAIKAN.find((j) => j.kode === String(x.jenisPerbaikan ?? "").toUpperCase().trim());
-    if (!jenis) throw new GalatLapor("Jenis perbaikan tidak valid.");
-    const namaPadaRekening = teksBesar(x.namaPadaRekening, BATAS_NAMA);
-    if (!namaPadaRekening) throw new GalatLapor("Nama pada rekening wajib diisi.");
-    const namaPelapor = teksBesar(x.namaPelapor, BATAS_NAMA);
-    if (!namaPelapor) throw new GalatLapor("Nama pelapor wajib diisi.");
-    let rekeningBaru = "";
-    if (jenis.rekeningBaru) {
-      rekeningBaru = String(x.rekeningBaru ?? "").replace(/\s+/g, "");
-      if (!/^[0-9]{14}$/.test(rekeningBaru)) throw new GalatLapor("Rekening baru harus 14 digit angka.");
-    }
-    const noKontak = String(x.noKontak ?? "").replace(/[^0-9+]/g, "").slice(0, 20);
+    const { jenis, namaPadaRekening, namaPelapor, rekeningBaru, noKontak } = validasiIsian(x);
     // 2. Validasi berkas (tipe, ukuran, bentuk base64; isi berkas diperiksa ulang oleh GAS)
     const fotoSah = periksaBerkas(berkas);
     // 3. Periksa ulang di server (jangan percaya layar)
@@ -403,8 +410,9 @@ export async function daftarLaporReturSaya(token: string, bulan: unknown) {
     const rows = await sql`
       select l.id, l.nik, l.nama_penerima, l.layanan, l.kecamatan, l.kelurahan, l.rekening_lama, l.jenis_perbaikan, l.rekening_baru,
              l.nama_pada_rekening, l.no_kontak, l.keterangan, l.nama_pelapor, l.jabatan_pelapor, l.pelapor_akun_id, l.status,
-             l.berkas_ktp_url, l.berkas_buku_url, l.dibuat_at,
-             coalesce(d.tempat_tugas, '') as tempat_tugas
+             l.berkas_ktp_url, l.berkas_buku_url, l.dibuat_at, l.nama_rekening_bank, l.perbaikan_ke, l.kendala, l.catatan_admin, l.status_at,
+             coalesce(d.tempat_tugas, '') as tempat_tugas,
+             (l.perbaikan_id is not null or exists (select 1 from retur_perbaikan_baris pb where pb.laporan_id = l.id)) as pernah_diproses
       from lapor_retur l
       left join lateral (
         select tempat_tugas from data_detail where tahun = ${TAHUN_AKTIF} and nik = l.nik order by id limit 1
@@ -436,8 +444,15 @@ export async function daftarLaporReturSaya(token: string, bulan: unknown) {
           tanggal: formatTanggalWaktuWIB(r.dibuat_at as Date),
           berkasKtp: t(r.berkas_ktp_url),
           berkasBuku: t(r.berkas_buku_url),
+          namaRekeningBank: t(r.nama_rekening_bank),
+          perbaikanKe: r.perbaikan_ke == null ? null : Number(r.perbaikan_ke),
+          kendala: t(r.kendala),
+          catatanAdmin: t(r.catatan_admin),
+          statusAt: r.status_at ? formatTanggalWaktuWIB(r.status_at as Date) : "",
           milikSaya,
-          bolehBatal: String(r.status) === "DIUSULKAN" && (utama || milikSaya),
+          // Laporan yang pernah diproses (mis. KENDALA -> Perbarui -> DIUSULKAN lagi) tidak boleh dibatalkan: rekening penerima mungkin sudah diubah prosesnya.
+          bolehBatal: String(r.status) === "DIUSULKAN" && r.pernah_diproses !== true && (utama || milikSaya),
+          bolehPerbarui: String(r.status) === "KENDALA" && (utama || milikSaya),
         };
       });
     return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, daftar };
@@ -454,19 +469,31 @@ export async function batalkanLaporRetur(token: string, id: unknown, alasan: unk
   const idLaporan = /^[0-9]{1,15}$/.test(String(id ?? "").trim()) ? Number(String(id).trim()) : 0;
   if (!idLaporan) return { sukses: false, pesan: "Laporan tidak valid." };
   try {
-    const l = await sql`select id, status, pelapor_akun_id, folder_drive_id, kode_berkas from lapor_retur where id = ${idLaporan} and tahun = ${TAHUN_AKTIF}`;
+    const l = await sql`
+      select l.id, l.status, l.pelapor_akun_id, l.folder_drive_id, l.kode_berkas,
+             (l.perbaikan_id is not null or exists (select 1 from retur_perbaikan_baris pb where pb.laporan_id = l.id)) as pernah_diproses
+      from lapor_retur l where l.id = ${idLaporan} and l.tahun = ${TAHUN_AKTIF}
+    `;
     if (l.length === 0) return { sukses: false, pesan: "Laporan tidak ditemukan." };
     const milikSaya = String(l[0].pelapor_akun_id ?? "") === sesi.akunId;
     if (!utama && !milikSaya) return { sukses: false, pesan: "Hanya pelapor atau Admin Utama yang dapat membatalkan laporan ini." };
     if (String(l[0].status) !== "DIUSULKAN") {
       return { sukses: false, pesan: "Laporan ini sudah diproses sehingga tidak dapat dibatalkan." };
     }
-    // Pembatalan dijaga status di klausa WHERE: bila admin sempat memprosesnya di antara pemeriksaan dan penulisan, tidak ada yang berubah.
+    // Laporan yang PERNAH diproses (KENDALA -> Perbarui -> DIUSULKAN lagi) tidak boleh dibatalkan: rekening penerima mungkin sudah diubah oleh proses
+    // sebelumnya, dan laporan itu tercatat di daftar beku gelombang. Admin Utama tetap dapat menyelesaikannya lewat Proses Retur.
+    if (l[0].pernah_diproses === true) {
+      return { sukses: false, pesan: PESAN_PERNAH_DIPROSES };
+    }
+    // Pembatalan dijaga status (dan "belum pernah diproses") di klausa WHERE: bila admin sempat memprosesnya di antara pemeriksaan dan penulisan,
+    // tidak ada yang berubah.
     // deno-lint-ignore no-explicit-any
     const jadi = await sql.begin(async (trx: any) => {
       const u = await trx`
-        update lapor_retur set status = 'DIBATALKAN', diubah_at = now()
-        where id = ${idLaporan} and status = 'DIUSULKAN' returning id
+        update lapor_retur l set status = 'DIBATALKAN', diubah_at = now()
+        where l.id = ${idLaporan} and l.status = 'DIUSULKAN' and l.perbaikan_id is null
+          and not exists (select 1 from retur_perbaikan_baris pb where pb.laporan_id = l.id)
+        returning l.id
       `;
       if (u.length === 0) return false;
       await trx`
@@ -493,5 +520,118 @@ export async function batalkanLaporRetur(token: string, id: unknown, alasan: unk
     };
   } catch (e) {
     return galat("batal", e);
+  }
+}
+
+/**
+ * Perbarui laporan berstatus KENDALA (K10, plans/plan-proses-retur.md). Hanya pelapor aslinya atau Admin Utama. Isian divalidasi dengan aturan yang sama
+ * dengan laporan baru; berkas BOLEH dibiarkan (kosong) atau diganti KEDUA-duanya. Hasil: status kembali DIUSULKAN, alasan kendala dikosongkan (riwayatnya
+ * tetap di log dan di daftar beku gelombang), tautan ke gelombang lama TETAP (dipakai Proses ulang untuk mengenali rekening hasil proses sebelumnya).
+ * Berkas lama dibuang ke Sampah hanya SESUDAH pembaruan tersimpan; bila pembaruan gagal, berkas baru yang sudah terkirim dibuang kembali.
+ */
+export async function perbaruiLaporRetur(token: string, id: unknown, isian: unknown, berkas: unknown) {
+  const akses = await wajibPelapor(token);
+  if ("galat" in akses) return akses.galat;
+  const { sesi, utama } = akses.pelapor;
+  const idLaporan = /^[0-9]{1,15}$/.test(String(id ?? "").trim()) ? Number(String(id).trim()) : 0;
+  if (!idLaporan) return { sukses: false, pesan: "Laporan tidak valid." };
+  const x = (isian && typeof isian === "object" ? isian : {}) as Record<string, unknown>;
+  let kodeBaru = "";
+  let folderBaru = "";
+  try {
+    const l = await sql`
+      select id, bulan, nik, status, pelapor_akun_id, nama_penerima, kecamatan, rekening_lama, no_kontak, folder_drive_id, kode_berkas
+      from lapor_retur where id = ${idLaporan} and tahun = ${TAHUN_AKTIF}
+    `;
+    if (l.length === 0) throw new GalatLapor("Laporan tidak ditemukan.");
+    const lama = l[0];
+    const milikSaya = String(lama.pelapor_akun_id ?? "") === sesi.akunId;
+    if (!utama && !milikSaya) throw new GalatLapor("Hanya pelapor atau Admin Utama yang dapat memperbarui laporan ini.");
+    if (String(lama.status) !== "KENDALA") throw new GalatLapor("Hanya laporan berstatus KENDALA yang dapat diperbarui.");
+    const b = String(lama.bulan);
+    const n = String(lama.nik);
+    const v = validasiIsian(x);
+    // Berkas opsional (null/kosong = pakai yang lama), tetapi bila ada harus lengkap dua-duanya.
+    const adaBerkas = berkas != null && !(typeof berkas === "object" && Object.keys(berkas as object).length === 0);
+    const fotoSah = adaBerkas ? periksaBerkas(berkas) : null;
+    // Periksa ulang di server: penerima masih dalam akses (Admin Utama: semua) dan NIK masih COCOK di Data Retur bulan itu.
+    const d = await sql`
+      select id, nik, nama, layanan, kecamatan, kelurahan, tempat_tugas, no_kontak, status
+      from data_detail where tahun = ${TAHUN_AKTIF} and nik = ${n} order by id limit 1
+    `;
+    const boleh = utama ? () => true : await buatPenyaringAkses(sesi);
+    if (d.length === 0 || !boleh(d[0])) throw new GalatLapor("Penerima tidak lagi berada dalam wilayah/akses Anda.");
+    const r = await sql`
+      select 1 from retur_bulan h join retur_bulan_baris r on r.retur_bulan_id = h.id
+      where h.tahun = ${TAHUN_AKTIF} and h.bulan = ${b} and r.hasil_cocok = 'COCOK' and r.nik = ${n} limit 1
+    `;
+    if (r.length === 0) throw new GalatLapor(`NIK tidak lagi tercantum sebagai Data Retur bulan ${b}.`);
+    if (v.rekeningBaru && v.rekeningBaru === t(lama.rekening_lama).replace(/\s+/g, "")) throw new GalatLapor("Rekening baru sama dengan rekening lama.");
+
+    let linkKtp: string | null = null;
+    let linkBuku: string | null = null;
+    if (fotoSah) {
+      kodeBaru = kodeBerkasBaru();
+      const gas = await panggilGasLaporRetur("simpanBerkasLaporRetur", {
+        bulan: b, kecamatan: t(lama.kecamatan), nama: t(lama.nama_penerima), nik: n, kode: kodeBaru, berkas: fotoSah,
+      });
+      if (!gas.sukses || !gas.folderId || !gas.link?.KTP || !gas.link?.BUKU_REKENING) {
+        kodeBaru = "";   // GAS sendiri membersihkan bila gagal di tengah
+        throw new GalatLapor(pesanGagalDrive(gas.pesan));
+      }
+      folderBaru = String(gas.folderId);
+      linkKtp = String(gas.link.KTP);
+      linkBuku = String(gas.link.BUKU_REKENING);
+    }
+    // deno-lint-ignore no-explicit-any
+    const jadi = await sql.begin(async (trx: any) => {
+      // Dijaga status di klausa WHERE: bila admin sempat memproses ulang / pelapor lain membatalkan, tidak ada yang berubah.
+      const u = await trx`
+        update lapor_retur set
+          jenis_perbaikan = ${v.jenis.kode}, rekening_baru = ${v.rekeningBaru}, nama_pada_rekening = ${v.namaPadaRekening},
+          no_kontak = ${v.noKontak || t(lama.no_kontak)}, keterangan = ${teks(x.keterangan, BATAS_KETERANGAN)},
+          nama_pelapor = ${v.namaPelapor}, jabatan_pelapor = ${teksBesar(x.jabatanPelapor, BATAS_NAMA)},
+          folder_drive_id = coalesce(${folderBaru || null}, folder_drive_id), kode_berkas = coalesce(${kodeBaru || null}, kode_berkas),
+          berkas_ktp_url = coalesce(${linkKtp}, berkas_ktp_url), berkas_buku_url = coalesce(${linkBuku}, berkas_buku_url),
+          status = 'DIUSULKAN', kendala = '', catatan_admin = '', status_oleh = ${sesi.username}, status_at = now(), diubah_at = now()
+        where id = ${idLaporan} and status = 'KENDALA' returning id
+      `;
+      if (u.length === 0) return false;
+      await trx`
+        insert into lapor_retur_log (laporan_id, akun_id, username, aksi, keterangan)
+        values (${idLaporan}, ${sesi.akunId}, ${sesi.username}, 'PERBARUI', ${v.jenis.kode + (fotoSah ? "; berkas diganti" : "")})
+      `;
+      return true;
+    });
+    if (!jadi) throw new GalatLapor("Laporan ini sudah berubah (diproses ulang atau dibatalkan). Muat ulang daftar lalu periksa statusnya.");
+    console.log(`laporRetur.perbarui: id=${idLaporan} bulan=${b} jenis=${v.jenis.kode} berkasDiganti=${!!fotoSah} oleh ${sesi.username}`);
+    // Pembaruan sudah sah di database; berkas lama dibuang sesudahnya. Gagal membuang tidak membatalkan pembaruan (hanya diberitahukan).
+    let lamaTerbuang = true;
+    if (fotoSah) {
+      kodeBaru = ""; folderBaru = "";   // berkas baru sudah dipakai: jangan dibuang oleh blok catch
+      try {
+        const buang = await panggilGasLaporRetur("buangBerkasLaporRetur", { folderId: String(lama.folder_drive_id), kode: String(lama.kode_berkas) });
+        lamaTerbuang = !!buang.sukses;
+        if (!buang.sukses) console.error("laporRetur.perbarui: berkas lama gagal dibuang", idLaporan, buang.pesan);
+      } catch (e2) {
+        lamaTerbuang = false;
+        catatGalat("perbarui: berkas lama gagal dibuang " + idLaporan, e2);
+      }
+    }
+    return {
+      sukses: true,
+      pesan: "Laporan diperbarui dan kembali berstatus DIUSULKAN." + (lamaTerbuang ? "" : " Berkas lama di Drive belum terhapus; Admin Utama dapat menghapusnya secara manual."),
+    };
+  } catch (e) {
+    // Berkas baru sudah terkirim ke Drive tetapi pembaruan tidak jadi tersimpan: buang agar tidak ada berkas yatim.
+    if (kodeBaru && folderBaru) {
+      try {
+        const buang = await panggilGasLaporRetur("buangBerkasLaporRetur", { folderId: folderBaru, kode: kodeBaru });
+        if (!buang.sukses) console.error("laporRetur.perbarui: berkas yatim gagal dibuang", folderBaru, kodeBaru, buang.pesan);
+      } catch (e2) {
+        catatGalat("perbarui: berkas yatim gagal dibuang " + folderBaru + " " + kodeBaru, e2);
+      }
+    }
+    return galat("perbarui", e);
   }
 }

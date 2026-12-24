@@ -291,7 +291,8 @@
       if (baca.janggal) peringatan.push(baca.janggal + ' baris memakai nomor rekening yang tidak ' + DIGIT_REKENING + ' digit; periksa berkasnya.');
       if (baca.berupaAngka) peringatan.push(baca.berupaAngka + ' nomor rekening berformat angka di Excel; angka 0 di depan mungkin hilang.');
       if (res.ringkasan.gandaDiBerkas) peringatan.push(res.ringkasan.gandaDiBerkas + ' baris memakai nomor rekening yang muncul lebih dari sekali di berkas.');
-      if (res.sudahAda) peringatan.push('Data retur bulan ' + res.bulan + ' sudah ada (' + res.sudahAda.jumlah + ' baris). Menyimpan akan menggantinya.');
+      if (res.sudahAda && res.sudahAda.terproses > 0) peringatan.push('Data retur bulan ' + res.bulan + ' TIDAK DAPAT diganti: ' + res.sudahAda.terproses + ' laporannya sudah diproses, terkendala, atau dibayarkan (tab Proses Retur).');
+      else if (res.sudahAda) peringatan.push('Data retur bulan ' + res.bulan + ' sudah ada (' + res.sudahAda.jumlah + ' baris). Menyimpan akan menggantinya.');
       pratinjau = { bulan: res.bulan, namaBerkas: berkas.name, daftar: baca.daftar, baris: res.baris, sudahAda: res.sudahAda, bulanDiBerkas: baca.bulanDiBerkas };
       tampilkanHasil(res.bulan, res.baris, 'Pratinjau (belum disimpan)', peringatan, true);
     }).catch(function (e) {
@@ -379,9 +380,15 @@
     return konfirmasiAksi({ judul: 'Ganti Data Retur ' + bulan + '?', pesan: 'Data retur bulan ' + bulan + ' sudah ada (' + sudahAda.jumlah + ' baris) dan akan diganti seluruhnya dengan berkas ini.' + beda + catatanLaporan(sudahAda.laporan), tipe: 'warning', teksKonfirmasi: 'Ganti' });
   }
 
+  // K14: bulan yang laporannya sudah diproses/terkendala/dibayarkan tidak boleh diganti atau dihapus (server menolak juga; ini hanya menghemat langkah).
+  function pesanTerproses(aksi, bulan, n) {
+    return 'Data retur bulan ' + bulan + ' tidak dapat ' + aksi + ': sudah ada ' + n + ' laporan yang diproses, terkendala, atau dibayarkan. Selesaikan atau batalkan prosesnya di tab Proses Retur lebih dulu.';
+  }
+
   function simpan() {
     var p = pratinjau;
     if (!p) return;
+    if (p.sudahAda && p.sudahAda.terproses > 0) { toast(pesanTerproses('diganti', p.bulan, p.sudahAda.terproses), 'gagal'); return; }
     var nomor = urutan;
     var tanya = Promise.resolve(true);
     var timpa = false;
@@ -516,6 +523,7 @@
     }).then(function () { pulihkanTombol(btn); }).catch(function (e) { pulihkanTombol(btn); if (gen === generasi) toastGalat(e); });
   }
   function hapusBulan(d, btn) {
+    if (d.terproses > 0) { toast(pesanTerproses('dihapus', d.bulan, d.terproses), 'gagal'); return; }
     var gen = generasi;
     konfirmasiAksi({ judul: 'Hapus Data Retur ' + d.bulan + '?', pesan: d.jumlah + ' baris data retur bulan ' + d.bulan + ' akan dihapus. Tindakan ini tidak bisa dibatalkan. Berkas cadangannya di Drive tidak ikut dihapus.' + catatanLaporan(d.laporan), tipe: 'danger', teksKonfirmasi: 'Hapus' }).then(function (ya) {
       if (!ya || gen !== generasi) return null;   // sudah Keluar/ganti akun selama dialog terbuka

@@ -334,6 +334,9 @@ const MUTATION_INVALIDATIONS = {
   // Lapor Kematian & Tidak Aktif: laporan / Aktifkan Kembali mengubah data_detail.status (dibaca Data Detail & Pembayaran).
   simpanLaporKematian: ['data_detail'],
   aktifkanKembaliPenerima: ['data_detail'],
+  // Proses Retur: Proses / Batalkan Proses mengubah rekening di data_detail (Detail Lengkap, Pembayaran).
+  prosesLaporRetur: ['data_detail'],
+  batalkanProsesLaporRetur: ['data_detail'],
   simpanKuota: ['kuota', 'dashboard'],
   setInputKecKem: ['setelan'],
   // Timer periode input: jadwal & status periode ada di domain 'setelan'.
@@ -437,6 +440,8 @@ const AKSI_BACA_AMAN_DIRETRY = new Set([
   'ambilDetailBatchPembayaran',
   'pratinjauReturBulanan', 'daftarReturBulanan', 'ambilReturBulanan',
   'getKonteksLaporRetur', 'daftarReturWilayahSaya', 'periksaNikLaporRetur', 'daftarLaporReturSaya', // Retur & Kematian > Lapor Retur: SELECT murni (domains/laporRetur.ts); simpan/batalkan TIDAK diulang otomatis
+  // Retur & Kematian > Proses Retur (khusus UTAMA): SELECT murni (domains/prosesRetur.ts). pratinjauProsesRetur memakai transaksi tanpa menulis. Aksi tulis TIDAK diulang otomatis.
+  'ringkasanProsesRetur', 'daftarProsesRetur', 'pratinjauProsesRetur', 'ambilPerbaikanRetur', 'rekapProsesRetur',
   'getKonteksLaporKematian', 'periksaNikLaporKematian', 'daftarLaporKematian', // Retur & Kematian > Lapor Kematian: SELECT murni (domains/laporKematian.ts); simpan/aktifkan kembali TIDAK diulang otomatis
   'getDaftarBerkasTidakLengkapUntukWA',
   'getAgregatVerifikasi', // agregat hasil kerja verifikator: SELECT murni, tanpa cache SWR (domains/agregatVerifikasi.ts)

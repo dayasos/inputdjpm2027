@@ -309,6 +309,24 @@
     return a;
   }
 
+  /** Sel Status: lencana + "Perbaikan ke-N" + alasan kendala + catatan admin + tanggal status (plan-proses-retur 7.4). Semua teks lewat textContent. */
+  function selStatus(l) {
+    var d = buat('div', 'space-y-0.5');
+    d.appendChild(lencana(l.status, LABEL_STATUS[l.status] || 'bg-slate-200 text-slate-600'));
+    if (l.perbaikanKe && (l.status === 'DIPROSES' || l.status === 'SUDAH DIBAYARKAN')) d.appendChild(buat('div', 'text-[11px] font-semibold text-slate-600', 'Perbaikan ke-' + l.perbaikanKe));
+    if (l.status === 'KENDALA') {
+      var k = buat('div', 'text-[11px] font-semibold text-rose-700 break-words', 'Kendala: ' + (l.kendala || '-'));
+      k.className += ' kendala-laporan';
+      d.appendChild(k);
+      if (l.catatanAdmin) d.appendChild(buat('div', 'text-[11px] text-slate-600 break-words', 'Catatan: ' + l.catatanAdmin));
+      if (l.bolehPerbarui) d.appendChild(buat('div', 'text-[11px] text-slate-500', 'Perbarui laporan bila rekening, nama, atau berkas perlu diganti.'));
+    }
+    // Sudah diperbarui setelah kendala (masih tertaut ke gelombang lama): menunggu proses ulang, tidak dapat dibatalkan (bolehBatal false dari server).
+    if (l.status === 'DIUSULKAN' && l.perbaikanKe) d.appendChild(buat('div', 'text-[11px] text-slate-500', 'Diperbarui setelah kendala Perbaikan ke-' + l.perbaikanKe + '; menunggu proses ulang.'));
+    if (l.statusAt && l.status !== 'DIUSULKAN') d.appendChild(buat('div', 'text-[11px] text-slate-500', l.statusAt));
+    return d;
+  }
+
   function gambarLaporan() {
     el.tabelLaporan.textContent = '';
     if (!dataLaporan) return;
@@ -324,13 +342,15 @@
       penerima.appendChild(buat('div', 'text-xs text-slate-500', samarkanNik(l.nik)));
       sel(tr, penerima);
       sel(tr, l.jenisPerbaikan);
-      sel(tr, lencana(l.status, LABEL_STATUS[l.status] || 'bg-slate-200 text-slate-600'));
+      sel(tr, selStatus(l), 'whitespace-normal min-w-[150px]');
       sel(tr, l.pelapor);
       if (utama) {
         var td = sel(tr, '');
         [tautanDrive(l.berkasKtp, 'KTP'), tautanDrive(l.berkasBuku, 'Buku Rekening')].forEach(function (a) { if (a) td.appendChild(a); });
       }
-      var aksi = l.bolehBatal ? tombol('Batalkan', BAHAYA + ' !py-1 !min-h-[32px]', function () { batalkan(l, aksi); }) : '';
+      var aksi = buat('div', 'flex flex-wrap gap-1');
+      if (l.bolehPerbarui) aksi.appendChild(tombol('Perbarui laporan', UTAMA + ' !py-1 !min-h-[32px]', function () { bukaFormPerbarui(l); }));
+      if (l.bolehBatal) { var tb = tombol('Batalkan', BAHAYA + ' !py-1 !min-h-[32px]', function () { batalkan(l, tb); }); aksi.appendChild(tb); }
       sel(tr, aksi);
       t.badan.appendChild(tr);
     });
@@ -401,10 +421,21 @@
     return i;
   }
 
+  /** Perbarui laporan berstatus KENDALA (K10): formulir yang sama, terisi data laporan; berkas boleh dibiarkan (keduanya) atau diganti (keduanya). */
+  function bukaFormPerbarui(l) {
+    bukaForm({
+      nama: l.nama, nik: l.nik, layanan: l.layanan, kecamatan: l.kecamatan, kelurahan: l.kelurahan, rekeningLama: l.rekeningLama,
+      namaRekeningBank: l.namaRekeningBank, noKontak: l.noKontak,
+      perbarui: { id: l.id, jenisPerbaikan: l.jenisPerbaikan, rekeningBaru: l.rekeningBaru, namaPadaRekening: l.namaPadaRekening,
+        keterangan: l.keterangan, pelapor: l.pelapor, jabatanPelapor: l.jabatanPelapor, kendala: l.kendala, catatanAdmin: l.catatanAdmin }
+    });
+  }
+
   function bukaForm(sumber) {
     if (formAktif && formAktif.mengirim) { toast('Laporan sedang dikirim. Tunggu sampai selesai.', 'peringatan'); return; }
     lepasSemuaPratinjau(formAktif);
-    var f = { sumber: sumber, bulan: bulan, berkas: {}, memproses: 0, nomor: {}, mengirim: false, kontrol: {}, urlPratinjau: {} };
+    var p = sumber.perbarui || null;
+    var f = { sumber: sumber, perbarui: p, bulan: bulan, berkas: {}, memproses: 0, nomor: {}, mengirim: false, kontrol: {}, urlPratinjau: {} };
     formAktif = f;
     el.bulan.disabled = true;
     var w = el.formWadah;
@@ -414,7 +445,13 @@
     kartu.id = 'lapor-form';
     kartu.noValidate = true;
     kartu.addEventListener('submit', function (e) { e.preventDefault(); kirimForm(); });
-    kartu.appendChild(buat('h3', 'text-sm font-bold text-slate-800', 'Laporan Retur - ' + f.bulan));
+    kartu.appendChild(buat('h3', 'text-sm font-bold text-slate-800', (p ? 'Perbarui Laporan Retur - ' : 'Laporan Retur - ') + f.bulan));
+    if (p) {
+      var kotakKendala = buat('div', 'rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800');
+      kotakKendala.id = 'lapor-form-kendala';
+      kotakKendala.textContent = 'Laporan ini terkendala: ' + (p.kendala || '-') + (p.catatanAdmin ? ' (' + p.catatanAdmin + ')' : '') + '. Perbaiki isian di bawah. Setelah dikirim, laporan kembali berstatus DIUSULKAN dan diproses ulang oleh Admin Utama.';
+      kartu.appendChild(kotakKendala);
+    }
 
     var info = buat('div', 'grid grid-cols-1 sm:grid-cols-2 gap-3');
     info.appendChild(baca('Nama', sumber.nama));
@@ -437,6 +474,7 @@
     var o0 = buat('option', null, 'Pilih jenis perbaikan'); o0.value = '';
     jenis.appendChild(o0);
     ((konteks && konteks.jenisPerbaikan) || []).forEach(function (j) { var o = buat('option', null, j.kode); o.value = j.kode; jenis.appendChild(o); });
+    if (p) jenis.value = p.jenisPerbaikan;
     f.kontrol.jenis = jenis;
     kisi.appendChild(kolom('Jenis Perbaikan *', jenis, 'lapor-jenis'));
 
@@ -446,28 +484,30 @@
     f.kontrol.rekBaru = rekBaru;
     f.kolomRekBaru = kolom('Rekening Baru *', rekBaru, 'lapor-rekening-baru', 'Nomor rekening yang benar, 14 digit.');
     f.kolomRekBaru.classList.add('hidden');
+    if (p) { rekBaru.value = p.rekeningBaru || ''; var j0 = jenisDari(p.jenisPerbaikan); f.kolomRekBaru.classList.toggle('hidden', !(j0 && j0.rekeningBaru)); }
     kisi.appendChild(f.kolomRekBaru);
     jenis.addEventListener('change', function () {
       var j = jenisDari(jenis.value);
       f.kolomRekBaru.classList.toggle('hidden', !(j && j.rekeningBaru));
     });
 
-    var namaRek = masukan('text', 100); namaRek.value = sumber.nama || '';
+    var namaRek = masukan('text', 100); namaRek.value = p ? (p.namaPadaRekening || '') : (sumber.nama || '');
     f.kontrol.namaRek = namaRek;
     kisi.appendChild(kolom('Nama pada Rekening *', namaRek, 'lapor-nama-rekening', 'Nama yang seharusnya tertulis di rekening.'));
     var kontak = masukan('tel', 20); kontak.value = sumber.noKontak || ''; kontak.inputMode = 'tel';
     f.kontrol.kontak = kontak;
     kisi.appendChild(kolom('No. Kontak Penerima', kontak, 'lapor-kontak'));
     var profil = (konteks && konteks.profil) || {};
-    var pelapor = masukan('text', 100); pelapor.value = profil.nama || '';
+    var pelapor = masukan('text', 100); pelapor.value = p ? (p.pelapor || '') : (profil.nama || '');
     f.kontrol.pelapor = pelapor;
     kisi.appendChild(kolom('Nama Pelapor *', pelapor, 'lapor-pelapor'));
-    var jabatan = masukan('text', 100); jabatan.value = profil.jabatan || '';
+    var jabatan = masukan('text', 100); jabatan.value = p ? (p.jabatanPelapor || '') : (profil.jabatan || '');
     f.kontrol.jabatan = jabatan;
     kisi.appendChild(kolom('Jabatan Pelapor', jabatan, 'lapor-jabatan'));
     kotakIsi.appendChild(kisi);
 
     var ket = buat('textarea', KOTAK); ket.rows = 2; ket.maxLength = 500;
+    if (p) ket.value = p.keterangan || '';
     f.kontrol.keterangan = ket;
     kotakIsi.appendChild(kolom('Keterangan', ket, 'lapor-keterangan'));
     kartu.appendChild(kotakIsi);
@@ -476,7 +516,7 @@
     BERKAS.forEach(function (b) {
       var kotak = buat('div', 'rounded-xl p-3 flex flex-col gap-2');
       kotak.id = 'lapor-kotak-' + b[0].toLowerCase();
-      kotak.appendChild(buat('div', 'text-sm font-bold text-slate-800', b[1] + ' *'));
+      kotak.appendChild(buat('div', 'text-sm font-bold text-slate-800', b[1] + (p ? '' : ' *')));
       // Seluruh tombol adalah label dari input berkas: klik di mana pun pada tombol membuka pemilih foto/kamera.
       var tombolPilih = buat('label', 'cursor-pointer inline-flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-semibold transition focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-sky-500');
       var inp = buat('input', 'sr-only');
@@ -504,7 +544,8 @@
     });
     var kotakBerkas = buat('div', 'rounded-xl border-2 border-emerald-300 bg-emerald-50 p-3 space-y-2');
     kotakBerkas.id = 'lapor-kotak-berkas';
-    kotakBerkas.appendChild(buat('h4', 'text-xs font-bold text-emerald-800 uppercase tracking-wide', 'Berkas Pendukung (wajib dua-duanya)'));
+    kotakBerkas.appendChild(buat('h4', 'text-xs font-bold text-emerald-800 uppercase tracking-wide', p ? 'Berkas Pendukung (kosongkan bila tidak diganti)' : 'Berkas Pendukung (wajib dua-duanya)'));
+    if (p) kotakBerkas.appendChild(buat('p', 'text-[11px] text-emerald-900', 'Berkas yang sudah terkirim tetap dipakai bila kolom ini dikosongkan. Bila ingin mengganti, pilih KEDUA berkas (KTP dan Buku Rekening); berkas lama dibuang dari Drive.'));
     kotakBerkas.appendChild(kberkas);
     kartu.appendChild(kotakBerkas);
 
@@ -518,7 +559,7 @@
     kartu.appendChild(f.info);
 
     var aksi = buat('div', 'flex flex-wrap gap-2');
-    f.kirim = tombol('Kirim Laporan', UTAMA, null);
+    f.kirim = tombol(p ? 'Kirim Perbaikan' : 'Kirim Laporan', UTAMA, null);
     f.kirim.type = 'submit'; f.kirim.id = 'lapor-kirim';
     f.batal = tombol('Tutup Formulir', GARIS, function () { tutupForm(); });
     f.batal.id = 'lapor-tutup';
@@ -693,6 +734,12 @@
     if (!c.namaRek.value.trim()) return { pesan: 'Nama pada rekening wajib diisi.', kontrol: c.namaRek };
     if (!c.pelapor.value.trim()) return { pesan: 'Nama pelapor wajib diisi.', kontrol: c.pelapor };
     if (f.memproses > 0) return { pesan: 'Berkas masih diproses. Tunggu sebentar.', kontrol: null };
+    if (f.perbarui) {
+      // Berkas opsional, tetapi tidak boleh sebagian: server mengganti kedua berkas sekaligus.
+      var dipilih = BERKAS.filter(function (b) { return f.berkas[b[0]]; }).length;
+      if (dipilih === 1) return { pesan: 'Untuk mengganti berkas, pilih Foto KTP DAN Foto Buku Rekening. Atau kosongkan keduanya agar berkas lama tetap dipakai.', kontrol: null };
+      return null;
+    }
     for (var i = 0; i < BERKAS.length; i++) {
       if (!f.berkas[BERKAS[i][0]]) return { pesan: BERKAS[i][1] + ' wajib diunggah.', kontrol: document.getElementById('lapor-file-' + BERKAS[i][0].toLowerCase()) };
     }
@@ -712,8 +759,10 @@
     if (salah) { tampilGalat(f, salah.pesan); if (salah.kontrol) salah.kontrol.focus(); return; }
     var j = f.kontrol.jenis.value;
     konfirmasiAksi({
-      judul: 'Kirim Laporan Retur?',
-      pesan: 'Laporkan ' + f.sumber.nama + ' (' + samarkanNik(f.sumber.nik) + ') bulan ' + f.bulan + ' untuk perbaikan: ' + j + '. Foto KTP dan Foto Buku Rekening akan diunggah ke Drive.',
+      judul: f.perbarui ? 'Kirim Perbaikan Laporan?' : 'Kirim Laporan Retur?',
+      pesan: f.perbarui
+        ? 'Perbarui laporan ' + f.sumber.nama + ' (' + samarkanNik(f.sumber.nik) + ') bulan ' + f.bulan + ' untuk perbaikan: ' + j + '. Laporan kembali berstatus DIUSULKAN dan menunggu diproses ulang.' + (f.berkas.KTP ? ' Berkas lama dibuang dari Drive.' : ' Berkas lama tetap dipakai.')
+        : 'Laporkan ' + f.sumber.nama + ' (' + samarkanNik(f.sumber.nik) + ') bulan ' + f.bulan + ' untuk perbaikan: ' + j + '. Foto KTP dan Foto Buku Rekening akan diunggah ke Drive.',
       tipe: 'info', teksKonfirmasi: 'Kirim'
     }).then(function (ya) {
       if (!ya || f !== formAktif || f.mengirim || dataPengguna.token !== tokenDipakai) return null;
@@ -728,11 +777,16 @@
         namaPadaRekening: c.namaRek.value, noKontak: c.kontak.value, keterangan: c.keterangan.value,
         namaPelapor: c.pelapor.value, jabatanPelapor: c.jabatan.value
       };
+      if (f.perbarui && !f.berkas.KTP && !f.berkas.BUKU_REKENING) {
+        return server('perbaruiLaporRetur', [f.perbarui.id, isian, null]).then(selesaiKirim).catch(gagalKirim);
+      }
       return Promise.all(BERKAS.map(function (b) { return keBase64(f.berkas[b[0]].file); })).then(function (isi) {
         var berkas = {};
         BERKAS.forEach(function (b, i) { berkas[b[0]] = { mimeType: f.berkas[b[0]].mime, dataBase64: isi[i] }; });
-        return server('simpanLaporRetur', [isian, berkas]);
-      }).then(function (res) {
+        return f.perbarui ? server('perbaruiLaporRetur', [f.perbarui.id, isian, berkas]) : server('simpanLaporRetur', [isian, berkas]);
+      }).then(selesaiKirim).catch(gagalKirim);
+
+      function selesaiKirim(res) {
         f.mengirim = false;
         if (res && res.sukses) {
           toast(res.pesan || 'Laporan tersimpan.', 'sukses');
@@ -743,19 +797,20 @@
           if (f === formAktif) { kunciForm(f, false); pulihkanTombol(f.kirim); tampilInfo(f, ''); tampilGalat(f, (res && res.pesan) || 'Gagal mengirim laporan.'); }
         }
         return muatSemua();
-      }).catch(function (e) {
+      }
+      function gagalKirim(e) {
         // Gagal di jalan (koneksi putus/batas waktu): laporan MUNGKIN sudah tersimpan. Jangan dikirim ulang sebelum daftar diperiksa.
         f.mengirim = false;
         if (f === formAktif) { kunciForm(f, false); pulihkanTombol(f.kirim); tampilInfo(f, ''); tampilGalat(f, (typeof pesanErrorRamah === 'function' ? pesanErrorRamah(e) : String((e && e.message) || e)) + ' Periksa dulu daftar "Laporan yang sudah dikirim" sebelum mengirim ulang.'); }
         return muatSemua();
-      });
+      }
     });
   }
 
   /** Setelah daftar dimuat ulang: bila penerima di formulir ternyata sudah dilaporkan (mis. kiriman sebelumnya berhasil), kunci formulir. */
   function periksaFormMasihSah() {
     var f = formAktif;
-    if (!f || f.mengirim || !dataRetur || f.bulan !== bulan) return;
+    if (!f || f.perbarui || f.mengirim || !dataRetur || f.bulan !== bulan) return;
     var baris = dataRetur.filter(function (r) { return r.nik === f.sumber.nik; })[0];
     if (baris && baris.laporan) {
       f.terkunciSudahLapor = true;

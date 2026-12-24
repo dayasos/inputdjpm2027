@@ -59,7 +59,12 @@ import {
 // Data retur bulanan (Tools > Retur): semua khusus Admin Utama, dicek di domains/returBulanan.ts
 import { ambilReturBulanan, cadangkanReturBulanan, daftarReturBulanan, hapusReturBulanan, pratinjauReturBulanan, simpanReturBulanan } from "./domains/returBulanan.ts";
 // Lapor Retur (Retur & Kematian): Admin Utama, Kecamatan, Kemenag (MUI dan Verifikator ditolak di domains/laporRetur.ts + gerbang)
-import { batalkanLaporRetur, daftarLaporReturSaya, daftarReturWilayahSaya, getKonteksLaporRetur, periksaNikLaporRetur, simpanLaporRetur } from "./domains/laporRetur.ts";
+import { batalkanLaporRetur, daftarLaporReturSaya, daftarReturWilayahSaya, getKonteksLaporRetur, perbaruiLaporRetur, periksaNikLaporRetur, simpanLaporRetur } from "./domains/laporRetur.ts";
+// Proses Retur (plans/plan-proses-retur.md): KHUSUS Admin Utama, dicek di domains/prosesRetur.ts (Verifikator juga ditolak gerbang daftar-putih)
+import {
+  ambilPerbaikanRetur, batalkanProsesLaporRetur, daftarProsesRetur, hapusPerbaikanRetur, kunciPerbaikanRetur, pratinjauProsesRetur,
+  prosesLaporRetur, rekapProsesRetur, ringkasanProsesRetur, tandaiDibayarLaporRetur, tandaiKendalaLaporRetur,
+} from "./domains/prosesRetur.ts";
 // Lapor Kematian & Tidak Aktif (plans/plan-lapor-kematian.md). Menggantikan aksi lama status* (domains/statusPenerima.ts, dihapus: celah T-2).
 import { aktifkanKembaliPenerima, daftarLaporKematian, getKonteksLaporKematian, periksaNikLaporKematian, simpanLaporKematian } from "./domains/laporKematian.ts";
 import { ambilDataTahunHakAkses, ambilRiwayatEdit, ambilTahunTersedia } from "./domains/riwayat.ts";
@@ -262,6 +267,18 @@ const ALLOWED: Record<string, Handler> = {
   simpanLaporRetur,
   daftarLaporReturSaya,
   batalkanLaporRetur,
+  perbaruiLaporRetur,
+  ringkasanProsesRetur,
+  daftarProsesRetur,
+  pratinjauProsesRetur,
+  prosesLaporRetur,
+  tandaiKendalaLaporRetur,
+  tandaiDibayarLaporRetur,
+  batalkanProsesLaporRetur,
+  ambilPerbaikanRetur,
+  kunciPerbaikanRetur,
+  hapusPerbaikanRetur,
+  rekapProsesRetur,
   getKonteksLaporKematian,
   periksaNikLaporKematian,
   simpanLaporKematian,

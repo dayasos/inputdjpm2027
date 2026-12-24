@@ -23,6 +23,7 @@ const calon = (id, rek, nama, alamat) => ({ id, nomorRekening: rek, nama, namaRe
 const MASTER = [calon(1, "99900000000001", "WARGA DUA", "JL. SATU <b>x</b>"), calon(2, "99900000000002", "WARGA TIGA", "=HYPERLINK(\"x\")"), calon(3, "00123456789012", "WARGA LIMA", "JL. TIGA")];
 const simpanan = new Map();
 const laporanBulan = new Map(); // bulan -> jumlah laporan Lapor Retur aktif (server asli menghitungnya dari tabel lapor_retur)
+const terprosesBulan = new Map(); // bulan -> jumlah laporan DIPROSES/KENDALA/SUDAH DIBAYARKAN (K14: bulan itu tak boleh diganti/dihapus)
 let gagalDrive = false;
 let paksaKonfirmasi = false, tundaPratinjau = 0, gagalDaftar = false, gagalAmbil = false;
 const lambat = new Map(); // aksi -> jeda (ms) sekali pakai; jawabannya sudah disusun SEBELUM jeda (jadi basi)
@@ -32,7 +33,7 @@ function jawab(a, args) {
   if (!/ReturBulanan$/.test(a)) return { sukses: true };
   panggilan.push({ a, args });
   const [, bulan, x, y, timpa] = args;
-  const sudahAda = () => simpanan.has(bulan) ? { jumlah: simpanan.get(bulan).baris.length, laporan: laporanBulan.get(bulan) || 0 } : null;
+  const sudahAda = () => simpanan.has(bulan) ? { jumlah: simpanan.get(bulan).baris.length, laporan: laporanBulan.get(bulan) || 0, terproses: terprosesBulan.get(bulan) || 0 } : null;
   if (a === "pratinjauReturBulanan") {
     const m = periksaMasukan(x); if (m.pesan) return { sukses: false, pesan: m.pesan };
     const baris = cocokkan(m.daftar, MASTER);
@@ -45,7 +46,7 @@ function jawab(a, args) {
   }
   if (a === "daftarReturBulanan") {
     if (gagalDaftar) return { sukses: false, pesan: "galat uji daftar" };
-    return { sukses: true, tahun: 2027, daftar: [...simpanan].map(([b, v]) => { const r = ringkasan(v.baris); return { bulan: b, jumlah: r.jumlah, cocok: r.cocok, namaBerbeda: r.namaBerbeda, tidakDitemukan: r.tidakDitemukan, namaBerkas: v.namaBerkas, dibuatOleh: "petugas", dibuatAt: "2026-12-21T15:00:00Z", laporan: laporanBulan.get(b) || 0 }; }) };
+    return { sukses: true, tahun: 2027, daftar: [...simpanan].map(([b, v]) => { const r = ringkasan(v.baris); return { bulan: b, jumlah: r.jumlah, cocok: r.cocok, namaBerbeda: r.namaBerbeda, tidakDitemukan: r.tidakDitemukan, namaBerkas: v.namaBerkas, dibuatOleh: "petugas", dibuatAt: "2026-12-21T15:00:00Z", laporan: laporanBulan.get(b) || 0, terproses: terprosesBulan.get(b) || 0 }; }) };
   }
   if (a === "ambilReturBulanan") return simpanan.has(bulan) && !gagalAmbil ? { sukses: true, tahun: 2027, bulan, baris: simpanan.get(bulan).baris } : { sukses: false, pesan: "belum ada" };
   if (a === "cadangkanReturBulanan") return gagalDrive ? { sukses: false, pesan: "galat uji drive" } : { sukses: true, pesan: "Cadangan " + bulan + " tersimpan di Drive." };
@@ -191,6 +192,24 @@ try {
   cek("  Batal: data lama utuh", simpanan.get("FEBRUARI").baris.length === 5);
   await klik("#retur-simpan"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1200);
   cek("  Ganti: data diganti (2 baris)", simpanan.get("FEBRUARI").baris.length === 2 && panggilan.filter((p) => p.a === "simpanReturBulanan").pop().args[4] === true);
+
+  // ---- K14: bulan yang laporannya sudah diproses tidak boleh diganti / dihapus (plan-proses-retur 7.7)
+  terprosesBulan.set("FEBRUARI", 3);
+  await pilihBulan("FEBRUARI"); await pilihBerkas({ baris: BERKAS.slice(0, 2), nama: "k14.xlsx" }); await proses();
+  cek("K14 pratinjau: peringatan 'TIDAK DAPAT diganti' menyebut 3 laporan sudah diproses", /TIDAK DAPAT diganti: 3 laporannya sudah diproses/.test(await teks("#retur-hasil")), await teks("#retur-hasil"));
+  const simpanSebelum = panggilan.filter((p) => p.a === "simpanReturBulanan").length;
+  await js("document.getElementById('toast-container').textContent = ''; true");
+  await klik("#retur-simpan"); await tidur(600);
+  cek("  klik Simpan: toast merah 'tidak dapat diganti' + arahan ke tab Proses Retur, TANPA dialog dan TANPA permintaan simpan", /tidak dapat diganti: sudah ada 3 laporan/.test(await teks("#toast-container")) && /tab Proses Retur/.test(await teks("#toast-container")) && !(await dialogTampil()) && panggilan.filter((p) => p.a === "simpanReturBulanan").length === simpanSebelum, await teks("#toast-container"));
+  // muat ulang daftar lewat penyimpanan bulan lain, agar baris FEBRUARI membawa 'terproses'
+  await pilihBulan("JUNI"); await pilihBerkas({ a1: "JUNI", baris: BERKAS.slice(0, 1), nama: "juni.xlsx" }); await proses();
+  await klik("#retur-simpan");
+  await tungguSampai("/JUNI/.test(document.getElementById('retur-daftar').textContent)", "daftar memuat JUNI");
+  await js("document.getElementById('toast-container').textContent = ''; true");
+  const hapusSebelum = panggilan.filter((p) => p.a === "hapusReturBulanan").length;
+  await klikTombolTeks("#retur-daftar tbody tr:nth-child(1)", "Hapus"); await tidur(600);
+  cek("K14 daftar: klik Hapus bulan terproses -> toast 'tidak dapat dihapus', TANPA dialog dan TANPA permintaan hapus", /tidak dapat dihapus: sudah ada 3 laporan/.test(await teks("#toast-container")) && !(await dialogTampil()) && panggilan.filter((p) => p.a === "hapusReturBulanan").length === hapusSebelum && simpanan.has("FEBRUARI"), await teks("#toast-container"));
+  terprosesBulan.clear(); simpanan.delete("JUNI");
 
   // ---- server baru tahu bulan sudah terisi saat menyimpan
   paksaKonfirmasi = true;

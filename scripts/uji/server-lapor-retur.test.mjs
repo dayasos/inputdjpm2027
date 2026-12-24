@@ -9,9 +9,9 @@ import { muatPglite, muatServerPg } from "./_harness-pg.mjs";
 import { muatServer } from "./_harness-server.mjs";
 
 const baca = (p) => fs.readFileSync(new URL("../../" + p, import.meta.url), "utf8");
-const AKSI = ["getKonteksLaporRetur", "daftarReturWilayahSaya", "periksaNikLaporRetur", "simpanLaporRetur", "daftarLaporReturSaya", "batalkanLaporRetur"];
+const AKSI = ["getKonteksLaporRetur", "daftarReturWilayahSaya", "periksaNikLaporRetur", "simpanLaporRetur", "daftarLaporReturSaya", "batalkanLaporRetur", "perbaruiLaporRetur"];
 
-test("kabel: enam aksi terdaftar di server, dan ditolak untuk VERIFIKATOR oleh gerbang daftar-putih", async () => {
+test("kabel: tujuh aksi terdaftar di server, dan ditolak untuk VERIFIKATOR oleh gerbang daftar-putih", async () => {
   const gerbang = await muatServer("supabase/functions/api/_shared/gerbangPeran.ts");
   const idx = baca("supabase/functions/api/index.ts");
   const peta = idx.slice(idx.indexOf("const ALLOWED"), idx.indexOf("const CORS_HEADERS"));
@@ -60,6 +60,7 @@ async function siapkan() {
   `);
   await pg.exec(baca("supabase/migrations/20261221230000_retur_bulanan.sql"));
   await pg.exec(baca("supabase/migrations/20261222120000_lapor_retur.sql"));
+  await pg.exec(baca("supabase/migrations/20261224120000_proses_retur.sql"));   // kolom kendala/catatan_admin/perbaikan_id dipakai daftar laporan
   // Data Retur FEBRUARI: A, B, C, D, E, NIK17 cocok; satu baris NAMA BERBEDA (tanpa NIK). MARET: hanya F.
   await pg.exec(`
     insert into retur_bulan (tahun, bulan, nama_berkas) values (2027, 'FEBRUARI', 'f.xlsx'), (2027, 'MARET', 'm.xlsx');
@@ -106,6 +107,7 @@ test("peran: MUI, Verifikator, peran asing, dan tanpa sesi ditolak di SEMUA aksi
     for (const r of [
       await S.getKonteksLaporRetur(tk), await S.daftarReturWilayahSaya(tk, "FEBRUARI"), await S.periksaNikLaporRetur(tk, "FEBRUARI", A),
       await S.simpanLaporRetur(tk, ISIAN(), FOTO()), await S.daftarLaporReturSaya(tk, "FEBRUARI"), await S.batalkanLaporRetur(tk, 1, "x"),
+      await S.perbaruiLaporRetur(tk, 1, ISIAN(), FOTO()), await S.perbaruiLaporRetur(tk, 1, ISIAN(), null),
     ]) {
       assert.equal(r.sukses, false, tk);
       assert.equal(r.baris, undefined);
@@ -422,14 +424,17 @@ test("batal: akun lain (Kecamatan lain, Kemenag) ditolak; Admin Utama boleh; sta
   }
   assert.equal((await pg.query("select status from lapor_retur")).rows[0].status, "DIUSULKAN");
   assert.equal(gas.panggilan.filter((p) => p.aksi === "buangBerkasLaporRetur").length, 0);
+  await pg.query("insert into retur_perbaikan (tahun, bulan, ke) values (2027, 'FEBRUARI', 1)");
   for (const st of ["DIPROSES", "KENDALA", "SUDAH DIBAYARKAN"]) {
-    await pg.query("update lapor_retur set status = $1", [st]);
+    // batasan migrasi proses_retur: DIPROSES/SUDAH DIBAYARKAN wajib punya gelombang; KENDALA wajib beralasan
+    await pg.query("update lapor_retur set status = $1, perbaikan_id = 1, perbaikan_ke = 1, kendala = case when $1 = 'KENDALA' then 'BERKAS TIDAK SESUAI' else '' end", [st]);
     const x = await S.batalkanLaporRetur("kec1", r.id, "");
     assert.equal(x.sukses, false, st);
     assert.match(x.pesan, /sudah diproses/);
     assert.equal((await S.batalkanLaporRetur("utama", r.id, "")).sukses, false, "Admin Utama pun tidak: sudah diproses");
   }
-  await pg.query("update lapor_retur set status = 'DIUSULKAN'");
+  // DIUSULKAN yang belum pernah diproses (tanpa gelombang) boleh dibatalkan Admin Utama.
+  await pg.query("update lapor_retur set status = 'DIUSULKAN', perbaikan_id = null, perbaikan_ke = null, kendala = ''");
   assert.equal((await S.batalkanLaporRetur("utama", r.id, "salah input")).sukses, true);
   assert.equal(gas.panggilan.filter((p) => p.aksi === "buangBerkasLaporRetur").length, 1);
 });
@@ -544,4 +549,215 @@ test("penerima TIDAK AKTIF (mis. sudah dilaporkan meninggal) ditolak: periksa, s
   assert.equal((await lapor("kec1")).sukses, true);
   await pg.query("update data_detail set status = 'TIDAK AKTIF' where id = 1");
   assert.equal((await S.periksaNikLaporRetur("kec1", "FEBRUARI", A)).kode, "SUDAH_DILAPORKAN");
+});
+
+// ---------------------------------------------------------------- Proses Retur Tahap 3: tampilan status + Perbarui laporan (K10)
+/** Laporan A oleh kec1 yang sudah pernah diproses ke Perbaikan ke-1 lalu ditandai KENDALA oleh admin (keadaan sesudah Proses Retur). */
+async function laporKendala(tk = "kec1", nik = A) {
+  const s = await siapkan();
+  const r = await lapor(tk, ISIAN({ nik }));
+  assert.equal(r.sukses, true, r.pesan);
+  await s.pg.query("insert into retur_perbaikan (tahun, bulan, ke) values (2027, 'FEBRUARI', 1)");
+  await s.pg.query(
+    "update lapor_retur set status = 'KENDALA', perbaikan_id = 1, perbaikan_ke = 1, kendala = 'REKENING TIDAK DITEMUKAN', catatan_admin = 'cek lagi nomornya', sebelum_nomor_rekening = $1, status_oleh = 'utama', status_at = now() where id = $2",
+    [REK_LAMA, r.id]);
+  s.gas.panggilan.length = 0;
+  return { ...s, id: r.id };
+}
+const lap = async (pg, id) => (await pg.query("select * from lapor_retur where id = $1", [id])).rows[0];
+const PERBARUAN = (lain = {}) => ({ jenisPerbaikan: "GANTI NOMOR REKENING", rekeningBaru: "99900000000055", namaPadaRekening: "warga satu baru", noKontak: "", keterangan: "nomor sudah dicek ulang", namaPelapor: "petugas dua", jabatanPelapor: "kasi", ...lain });
+
+test("daftar laporan menampilkan Perbaikan ke-N, alasan kendala, catatan admin, waktu status; bolehPerbarui hanya KENDALA milik sendiri (atau Admin Utama)", opsi, async () => {
+  const { pg, id } = await laporKendala();
+  const a = (await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0];
+  assert.deepEqual(
+    { s: a.status, ke: a.perbaikanKe, k: a.kendala, c: a.catatanAdmin, bb: a.namaRekeningBank, bp: a.bolehPerbarui, bb2: a.bolehBatal },
+    { s: "KENDALA", ke: 1, k: "REKENING TIDAK DITEMUKAN", c: "cek lagi nomornya", bb: "WARGA SATU BANK", bp: true, bb2: false });
+  assert.match(a.statusAt, /\d{2}/);
+  assert.equal((await S.daftarLaporReturSaya("utama", "FEBRUARI")).daftar[0].bolehPerbarui, true);
+  // akun Kecamatan lain yang melihat (satu wilayah) bukan pelapor: tidak boleh memperbarui
+  await pg.query(`update lapor_retur set pelapor_akun_id = '${K2}' where id = ${id}`);
+  assert.equal((await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0].bolehPerbarui, false);
+  // status lain: tidak ada tombol; laporan DIUSULKAN biasa memuat ke-N kosong dan kendala kosong
+  await pg.query(`update lapor_retur set pelapor_akun_id = '${K1}', status = 'DIPROSES', kendala = '' where id = ${id}`);
+  const d = (await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0];
+  assert.deepEqual([d.bolehPerbarui, d.perbaikanKe, d.kendala], [false, 1, ""]);
+  await pg.query(`update lapor_retur set status = 'DIUSULKAN', perbaikan_id = null, perbaikan_ke = null where id = ${id}`);
+  const e = (await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0];
+  assert.deepEqual([e.bolehPerbarui, e.perbaikanKe, e.kendala, e.bolehBatal], [false, null, "", true]);
+});
+
+test("perbarui TANPA berkas: isian diganti, status kembali DIUSULKAN, alasan kendala dikosongkan, berkas lama tetap, Drive tidak dipanggil, tautan gelombang + sebelum_* dipertahankan", opsi, async () => {
+  const { pg, gas, id } = await laporKendala();
+  const awal = await lap(pg, id);
+  const r = await S.perbaruiLaporRetur("kec1", String(id), PERBARUAN(), null);
+  assert.equal(r.sukses, true, r.pesan);
+  assert.match(r.pesan, /kembali berstatus DIUSULKAN/);
+  const l = await lap(pg, id);
+  assert.deepEqual(
+    { st: l.status, k: l.kendala, c: l.catatan_admin, j: l.jenis_perbaikan, rb: l.rekening_baru, npr: l.nama_pada_rekening, kontak: l.no_kontak, ket: l.keterangan, pel: l.nama_pelapor, jab: l.jabatan_pelapor, oleh: l.status_oleh },
+    { st: "DIUSULKAN", k: "", c: "", j: "GANTI NOMOR REKENING", rb: "99900000000055", npr: "WARGA SATU BARU", kontak: awal.no_kontak, ket: "nomor sudah dicek ulang", pel: "PETUGAS DUA", jab: "KASI", oleh: "kec1" });
+  assert.deepEqual([l.folder_drive_id, l.kode_berkas, l.berkas_ktp_url, l.berkas_buku_url], [awal.folder_drive_id, awal.kode_berkas, awal.berkas_ktp_url, awal.berkas_buku_url]);
+  assert.deepEqual([String(l.perbaikan_id), Number(l.perbaikan_ke), l.sebelum_nomor_rekening, l.nik, l.bulan, String(l.pelapor_akun_id)], ["1", 1, REK_LAMA, A, "FEBRUARI", K1]);
+  assert.equal(gas.panggilan.length, 0);
+  const log = (await pg.query("select aksi, username, keterangan from lapor_retur_log order by id desc limit 1")).rows[0];
+  assert.deepEqual([log.aksi, log.username, log.keterangan], ["PERBARUI", "kec1", "GANTI NOMOR REKENING"]);
+  // berkas kosong dalam bentuk {} sama dengan null
+  const lagi = await laporKendala();
+  assert.equal((await S.perbaruiLaporRetur("kec1", lagi.id, PERBARUAN(), {})).sukses, true);
+  assert.equal(lagi.gas.panggilan.length, 0);
+  // Admin Utama boleh memperbarui laporan milik petugas; pelapor aslinya tidak berubah
+  const u = await laporKendala();
+  assert.equal((await S.perbaruiLaporRetur("utama", u.id, PERBARUAN(), null)).sukses, true);
+  assert.equal(String((await lap(u.pg, u.id)).pelapor_akun_id), K1);
+  assert.equal((await lap(u.pg, u.id)).status_oleh, "utama");
+});
+
+test("perbarui DENGAN berkas: dua berkas baru ke Drive (kode baru), tautan diganti, berkas LAMA dibuang SESUDAH pembaruan tersimpan", opsi, async () => {
+  const { pg, gas, id } = await laporKendala();
+  const awal = await lap(pg, id);
+  const r = await S.perbaruiLaporRetur("kec1", id, PERBARUAN(), FOTO());
+  assert.equal(r.sukses, true, r.pesan);
+  const l = await lap(pg, id);
+  assert.notEqual(l.kode_berkas, awal.kode_berkas);
+  assert.match(l.kode_berkas, /^[A-Z0-9]{12}$/);
+  assert.deepEqual([l.berkas_ktp_url, l.berkas_buku_url], ["https://drive.example/ktp1", "https://drive.example/buku1"]);
+  assert.deepEqual(gas.panggilan.map((p) => p.aksi), ["simpanBerkasLaporRetur", "buangBerkasLaporRetur"]);
+  const simpan = gas.panggilan[0].k;
+  assert.deepEqual([simpan.bulan, simpan.kecamatan, simpan.nama, simpan.nik, simpan.kode], ["FEBRUARI", "MEDAN AREA", "WARGA SATU", A, l.kode_berkas]);
+  assert.deepEqual(gas.panggilan[1].k, { folderId: awal.folder_drive_id, kode: awal.kode_berkas });
+  assert.equal((await pg.query("select keterangan from lapor_retur_log where aksi = 'PERBARUI'")).rows[0].keterangan, "GANTI NOMOR REKENING; berkas diganti");
+  // gagal membuang berkas lama TIDAK membatalkan pembaruan; pemanggil diberi tahu
+  const b = await laporKendala();
+  b.gas.buang = () => ({ sukses: false, pesan: "sibuk" });
+  const rb = await S.perbaruiLaporRetur("kec1", b.id, PERBARUAN(), FOTO());
+  assert.equal(rb.sukses, true);
+  assert.match(rb.pesan, /Berkas lama di Drive belum terhapus/);
+  assert.equal((await lap(b.pg, b.id)).status, "DIUSULKAN");
+});
+
+test("perbarui: berkas tidak lengkap/tidak sah ditolak SEBELUM menyentuh Drive; isian divalidasi dengan aturan yang sama dengan laporan baru", opsi, async () => {
+  const { pg, gas, id } = await laporKendala();
+  const sebelum = JSON.stringify(await lap(pg, id));
+  const hanyaKtp = { KTP: FOTO().KTP };
+  const salahTipe = { ...FOTO(), KTP: { mimeType: "text/html", dataBase64: "AAAA" } };
+  const kosongData = { ...FOTO(), BUKU_REKENING: { mimeType: "image/png", dataBase64: "" } };
+  for (const [nama, berkas, pola] of [["hanya KTP", hanyaKtp, /wajib diunggah/], ["tipe salah", salahTipe, /tipe berkas tidak valid/], ["data kosong", kosongData, /wajib diunggah/]]) {
+    const r = await S.perbaruiLaporRetur("kec1", id, PERBARUAN(), berkas);
+    assert.equal(r.sukses, false, nama);
+    assert.match(r.pesan, pola, nama);
+  }
+  for (const [nama, isian, pola] of [
+    ["jenis tak sah", PERBARUAN({ jenisPerbaikan: "LAIN" }), /Jenis perbaikan tidak valid/],
+    ["rekening 13 digit", PERBARUAN({ rekeningBaru: "9990000000005" }), /14 digit/],
+    ["rekening sama dengan lama", PERBARUAN({ rekeningBaru: REK_LAMA }), /sama dengan rekening lama/],
+    ["nama rekening kosong", PERBARUAN({ namaPadaRekening: "  " }), /Nama pada rekening wajib/],
+    ["pelapor kosong", PERBARUAN({ namaPelapor: "" }), /Nama pelapor wajib/],
+  ]) {
+    const r = await S.perbaruiLaporRetur("kec1", id, isian, null);
+    assert.equal(r.sukses, false, nama);
+    assert.match(r.pesan, pola, nama);
+  }
+  assert.equal(gas.panggilan.length, 0);
+  assert.equal(JSON.stringify(await lap(pg, id)), sebelum);
+  for (const x of [0, "", "abc", null, -1, "1; drop"]) assert.equal((await S.perbaruiLaporRetur("kec1", x, PERBARUAN(), null)).sukses, false, String(x));
+  assert.equal((await S.perbaruiLaporRetur("kec1", 99999, PERBARUAN(), null)).pesan, "Laporan tidak ditemukan.");
+});
+
+test("perbarui: hanya status KENDALA, hanya pelapor aslinya atau Admin Utama; penerima di luar akses/NIK hilang dari Data Retur ditolak (Admin Utama tidak dibatasi wilayah)", opsi, async () => {
+  const { pg, gas, id } = await laporKendala();
+  for (const st of ["DIUSULKAN", "DIPROSES", "SUDAH DIBAYARKAN", "DIBATALKAN"]) {
+    await pg.query("update lapor_retur set status = $1, kendala = '' where id = $2", [st, id]);
+    const r = await S.perbaruiLaporRetur("kec1", id, PERBARUAN(), null);
+    assert.equal(r.sukses, false, st);
+    assert.match(r.pesan, /Hanya laporan berstatus KENDALA/, st);
+  }
+  await pg.query("update lapor_retur set status = 'KENDALA', kendala = 'LAINNYA' where id = $1", [id]);
+  for (const tk of ["kec2", "kem"]) assert.match((await S.perbaruiLaporRetur(tk, id, PERBARUAN(), null)).pesan, /Hanya pelapor atau Admin Utama/, tk);
+  // wilayah penerima pindah ke luar akses kec1: ditolak untuk kec1, tetap boleh untuk Admin Utama
+  await pg.query("update data_detail set kecamatan = 'MEDAN DENAI' where id = 1");
+  assert.match((await S.perbaruiLaporRetur("kec1", id, PERBARUAN(), null)).pesan, /tidak lagi berada dalam wilayah\/akses/);
+  // NIK tidak lagi di Data Retur bulan itu: ditolak untuk semua
+  await pg.query(`delete from retur_bulan_baris where nik = '${A}' and retur_bulan_id = 1`);
+  assert.match((await S.perbaruiLaporRetur("utama", id, PERBARUAN(), null)).pesan, /tidak lagi tercantum sebagai Data Retur bulan FEBRUARI/);
+  assert.equal(gas.panggilan.length, 0);
+  assert.equal((await lap(pg, id)).status, "KENDALA");
+});
+
+test("perbarui: Drive gagal -> ditolak, tidak ada perubahan; berubah SELAMA unggah (admin sudah memproses ulang) -> ditolak dan berkas BARU dibuang kembali, berkas lama tetap", opsi, async () => {
+  const { pg, gas, id } = await laporKendala();
+  const awal = await lap(pg, id);
+  gas.gagalSimpan = { sukses: false, pesan: "Layanan Drive sedang sibuk (token rahasia)" };
+  const r1 = await S.perbaruiLaporRetur("kec1", id, PERBARUAN(), FOTO());
+  assert.equal(r1.sukses, false);
+  assert.match(r1.pesan, /Berkas gagal disimpan ke Drive/);
+  assert.doesNotMatch(r1.pesan, /rahasia/);
+  assert.equal((await lap(pg, id)).status, "KENDALA");
+  assert.equal(gas.panggilan.filter((p) => p.aksi === "buangBerkasLaporRetur").length, 0);
+  gas.gagalSimpan = null;
+  // admin memproses ulang saat berkas sedang diunggah
+  gas.gerbang = async () => { await pg.query("update lapor_retur set status = 'DIPROSES', kendala = '' where id = $1", [id]); };
+  gas.panggilan.length = 0;
+  const r2 = await S.perbaruiLaporRetur("kec1", id, PERBARUAN(), FOTO());
+  assert.equal(r2.sukses, false);
+  assert.match(r2.pesan, /sudah berubah/);
+  const l = await lap(pg, id);
+  assert.deepEqual([l.status, l.kode_berkas, l.jenis_perbaikan], ["DIPROSES", awal.kode_berkas, "REKENING SALAH"]);
+  const buang = gas.panggilan.filter((p) => p.aksi === "buangBerkasLaporRetur");
+  assert.equal(buang.length, 1);
+  assert.equal(buang[0].k.kode, gas.panggilan.find((p) => p.aksi === "simpanBerkasLaporRetur").k.kode, "yang dibuang = berkas BARU, bukan yang lama");
+  assert.equal((await pg.query("select count(*)::int n from lapor_retur_log where aksi = 'PERBARUI'")).rows[0].n, 0);
+});
+
+test("perbarui: dua kiriman BERBARENGAN -> hanya satu berhasil (status dijaga di klausa WHERE); log server tanpa NIK/nama/rekening", opsi, async () => {
+  const { pg, gas, id } = await laporKendala();
+  const log = [];
+  const asli = { l: console.log, e: console.error };
+  console.log = (...a) => log.push(a.join(" ")); console.error = (...a) => log.push(a.join(" "));
+  let hasil;
+  try {
+    hasil = await Promise.all([S.perbaruiLaporRetur("kec1", id, PERBARUAN(), FOTO()), S.perbaruiLaporRetur("kec1", id, PERBARUAN({ keterangan: "kedua" }), FOTO())]);
+  } finally { console.log = asli.l; console.error = asli.e; }
+  assert.equal(hasil.filter((r) => r.sukses).length, 1);
+  assert.match(hasil.find((r) => !r.sukses).pesan, /sudah berubah|Hanya laporan berstatus KENDALA/);
+  assert.equal((await pg.query("select count(*)::int n from lapor_retur_log where aksi = 'PERBARUI'")).rows[0].n, 1);
+  // berkas yang dikirim kiriman kalah dibuang; berkas lama dibuang sekali (oleh yang menang)
+  const buang = gas.panggilan.filter((p) => p.aksi === "buangBerkasLaporRetur");
+  assert.equal(buang.length, 2);
+  const g = log.join("\n");
+  assert.doesNotMatch(g, /9990000000/);
+  assert.doesNotMatch(g, /WARGA/i);
+  assert.match(g, /laporRetur\.perbarui: id=\d+ bulan=FEBRUARI jenis=GANTI NOMOR REKENING berkasDiganti=true oleh kec1/);
+});
+
+test("batal: laporan yang PERNAH diproses (KENDALA -> Perbarui -> DIUSULKAN, atau masih ada di daftar beku gelombang) ditolak untuk siapa pun; bolehBatal false", opsi, async () => {
+  // 1) Sesudah Perbarui: status DIUSULKAN tetapi masih tertaut ke gelombang ke-1.
+  const { pg, gas, id } = await laporKendala();
+  assert.equal((await S.perbaruiLaporRetur("kec1", id, PERBARUAN(), null)).sukses, true);
+  const d = (await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0];
+  assert.deepEqual([d.status, d.perbaikanKe, d.bolehBatal], ["DIUSULKAN", 1, false]);
+  assert.equal((await S.daftarLaporReturSaya("utama", "FEBRUARI")).daftar[0].bolehBatal, false);
+  const awal = JSON.stringify(await lap(pg, id));
+  const logAwal = await jumlah(pg, "lapor_retur_log");
+  for (const tk of ["kec1", "utama"]) {
+    const x = await S.batalkanLaporRetur(tk, id, "ingin dibatalkan saja");
+    assert.equal(x.sukses, false, tk);
+    assert.match(x.pesan, /pernah diproses Admin Utama/);
+  }
+  assert.equal(JSON.stringify(await lap(pg, id)), awal);
+  assert.equal(await jumlah(pg, "lapor_retur_log"), logAwal);
+  assert.equal(gas.panggilan.filter((p) => p.aksi === "buangBerkasLaporRetur").length, 0, "berkas tidak boleh dibuang");
+  // 2) Tautan gelombang sudah lepas, tetapi baris daftar beku gelombang lama masih ada (mis. sesudah Batalkan Proses gelombang berikutnya).
+  await pg.query(
+    `insert into retur_perbaikan_baris (perbaikan_id, laporan_id, no, nik, nama_pada_rekening, layanan, nomor_rekening, jumlah, kecamatan, kelurahan)
+     values (1, $1, 1, $2, 'WARGA SATU', 'BILAL JENAZAH', $3, 300000, 'MEDAN AREA', 'KEL SATU')`, [id, A, REK_LAMA]);
+  await pg.query("update lapor_retur set perbaikan_id = null, perbaikan_ke = null where id = $1", [id]);
+  assert.equal((await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0].bolehBatal, false);
+  assert.match((await S.batalkanLaporRetur("utama", id, "ingin dibatalkan saja")).pesan, /pernah diproses Admin Utama/);
+  assert.equal((await lap(pg, id)).status, "DIUSULKAN");
+  // 3) Tanpa tautan dan tanpa baris beku (proses pertama sudah dibatalkan seluruhnya) = belum pernah diproses: boleh dibatalkan.
+  await pg.query("delete from retur_perbaikan_baris where laporan_id = $1", [id]);
+  assert.equal((await S.daftarLaporReturSaya("kec1", "FEBRUARI")).daftar[0].bolehBatal, true);
+  assert.equal((await S.batalkanLaporRetur("kec1", id, "salah input")).sukses, true);
+  assert.equal(gas.panggilan.filter((p) => p.aksi === "buangBerkasLaporRetur").length, 1);
 });

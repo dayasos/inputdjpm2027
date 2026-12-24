@@ -88,6 +88,7 @@ async function siapkan() {
   `);
   await pg.exec(baca("supabase/migrations/20261221230000_retur_bulanan.sql"));
   await pg.exec(baca("supabase/migrations/20261222120000_lapor_retur.sql"));
+  await pg.exec(baca("supabase/migrations/20261224120000_proses_retur.sql"));
   globalThis.__ujiPg = pg;
   globalThis.__ujiPanggilan = [];
   globalThis.__ujiSesi = {
@@ -217,6 +218,18 @@ const BERKAS4 = [...BERKAS, m("99900000000044", "WARGA EMPAT")];
 const laporUji = (pg, bulan, status, nik = NIK4) => pg.query(
   `insert into lapor_retur (bulan, nik, nama_penerima, layanan, kecamatan, jenis_perbaikan, nama_pada_rekening, nama_pelapor, folder_drive_id, kode_berkas, berkas_ktp_url, berkas_buku_url, status)
    values ($1, $2, 'WARGA EMPAT', 'BILAL JENAZAH', 'MEDAN AREA', 'REKENING SALAH', 'WARGA EMPAT', 'PETUGAS UJI', 'F', 'ABCD1234EF', 'k', 'b', $3) returning id`, [bulan, nik, status]);
+/** Mengatur status laporan langsung lewat SQL, memenuhi batasan migrasi proses_retur (gelombang untuk DIPROSES/SUDAH DIBAYARKAN, alasan untuk KENDALA). */
+async function aturStatus(pg, id, status, kendala = "REKENING DALAM STATUS DORMAN") {
+  await pg.query("insert into retur_perbaikan (tahun, bulan, ke) values (2027, 'FEBRUARI', 1) on conflict do nothing");
+  const gid = (await pg.query("select id from retur_perbaikan where bulan = 'FEBRUARI' and ke = 1")).rows[0].id;
+  if (status === "DIPROSES" || status === "SUDAH DIBAYARKAN") {
+    await pg.query("update lapor_retur set status = $1, perbaikan_id = $2, perbaikan_ke = 1, kendala = '' where id = $3", [status, gid, id]);
+  } else if (status === "KENDALA") {
+    await pg.query("update lapor_retur set status = $1, kendala = $2 where id = $3", [status, kendala, id]);
+  } else {
+    await pg.query("update lapor_retur set status = $1, perbaikan_id = null, perbaikan_ke = null, kendala = '' where id = $2", [status, id]);
+  }
+}
 const statusNik4 = async (bulan = "FEBRUARI") => (await S.ambilReturBulanan("utama", bulan)).baris.find((x) => x.nik === NIK4).status;
 
 test("STATUS dihitung saat dibaca dari laporan aktif; DIBATALKAN kembali BELUM; baris lain dan bulan lain tidak terpengaruh; kolom tersimpan tidak berubah", opsi, async () => {
@@ -225,11 +238,11 @@ test("STATUS dihitung saat dibaca dari laporan aktif; DIBATALKAN kembali BELUM; 
   await S.simpanReturBulanan("utama", "MARET", "m.xlsx", BERKAS4);
   assert.equal(await statusNik4(), "BELUM DIUSULKAN UNTUK PERBAIKAN RETUR");
   const id = (await laporUji(pg, "FEBRUARI", "DIUSULKAN")).rows[0].id;
-  for (const [st, teks] of [["DIUSULKAN", "SUDAH DIUSULKAN UNTUK PERBAIKAN RETUR"], ["DIPROSES", "PERBAIKAN RETUR SEDANG DIPROSES"], ["KENDALA", "PERBAIKAN RETUR TERKENDALA"], ["SUDAH DIBAYARKAN", "PERBAIKAN RETUR SUDAH DIBAYARKAN"], ["DIBATALKAN", "BELUM DIUSULKAN UNTUK PERBAIKAN RETUR"]]) {
-    await pg.query("update lapor_retur set status = $1 where id = $2", [st, id]);
+  for (const [st, teks] of [["DIUSULKAN", "SUDAH DIUSULKAN UNTUK PERBAIKAN RETUR"], ["DIPROSES", "PERBAIKAN RETUR SEDANG DIPROSES"], ["KENDALA", "PERBAIKAN RETUR TERKENDALA: REKENING DALAM STATUS DORMAN"], ["SUDAH DIBAYARKAN", "PERBAIKAN RETUR SUDAH DIBAYARKAN"], ["DIBATALKAN", "BELUM DIUSULKAN UNTUK PERBAIKAN RETUR"]]) {
+    await aturStatus(pg, id, st);
     assert.equal(await statusNik4(), teks, st);
   }
-  await pg.query("update lapor_retur set status = 'DIUSULKAN' where id = $1", [id]);
+  await aturStatus(pg, id, "DIUSULKAN");
   const a = await S.ambilReturBulanan("utama", "FEBRUARI");
   assert.deepEqual(a.baris.filter((x) => x.nik !== NIK4).map((x) => x.status), Array(4).fill("BELUM DIUSULKAN UNTUK PERBAIKAN RETUR"));
   assert.equal(await statusNik4("MARET"), "BELUM DIUSULKAN UNTUK PERBAIKAN RETUR", "laporan FEBRUARI tidak berlaku untuk MARET");
@@ -246,9 +259,63 @@ test("pratinjau ikut menampilkan status laporan yang sudah ada; daftar dan konfi
   const p = await S.pratinjauReturBulanan("utama", "FEBRUARI", BERKAS4);
   assert.equal(p.baris.find((x) => x.nik === NIK4).status, "SUDAH DIUSULKAN UNTUK PERBAIKAN RETUR");
   assert.equal(p.sudahAda.laporan, 1);
+  assert.equal(p.sudahAda.terproses, 0);
   assert.equal((await S.simpanReturBulanan("utama", "FEBRUARI", "g.xlsx", BERKAS4)).sudahAda.laporan, 1);
   assert.deepEqual((await S.daftarReturBulanan("utama")).daftar.map((d) => [d.bulan, d.laporan]), [["FEBRUARI", 1]]);
+  assert.deepEqual((await S.daftarReturBulanan("utama")).daftar.map((d) => d.terproses), [0]);
   assert.equal((await S.pratinjauReturBulanan("utama", "MARET", BERKAS4)).sudahAda, null);
+});
+
+test("alasan kendala ikut tampil di STATUS; hanya status KENDALA yang memakai alasan", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanReturBulanan("utama", "FEBRUARI", "f.xlsx", BERKAS4);
+  const id = (await laporUji(pg, "FEBRUARI", "DIUSULKAN")).rows[0].id;
+  await aturStatus(pg, id, "KENDALA", "BERKAS TIDAK SESUAI");
+  assert.equal(await statusNik4(), "PERBAIKAN RETUR TERKENDALA: BERKAS TIDAK SESUAI");
+  assert.equal((await S.pratinjauReturBulanan("utama", "FEBRUARI", BERKAS4)).baris.find((x) => x.nik === NIK4).status, "PERBAIKAN RETUR TERKENDALA: BERKAS TIDAK SESUAI");
+  // alasan terisi tetapi status sudah bukan KENDALA (mis. diperbarui pelapor lalu DIUSULKAN): teks status biasa, tanpa alasan
+  await pg.query("update lapor_retur set status = 'DIUSULKAN' where id = $1", [id]);
+  assert.equal(await statusNik4(), "SUDAH DIUSULKAN UNTUK PERBAIKAN RETUR");
+});
+
+test("K14: Import ulang (timpa) dan Hapus DITOLAK bila bulan itu punya laporan DIPROSES/KENDALA/SUDAH DIBAYARKAN (atau pernah masuk gelombang); DIUSULKAN dan DIBATALKAN tidak menghalangi; bulan lain tidak terpengaruh", opsi, async () => {
+  const pg = await siapkan();
+  await S.simpanReturBulanan("utama", "FEBRUARI", "f.xlsx", BERKAS4);
+  await S.simpanReturBulanan("utama", "MARET", "m.xlsx", BERKAS4);
+  const id = (await laporUji(pg, "FEBRUARI", "DIUSULKAN")).rows[0].id;
+  const jumlahBaris = async (b) => Number((await pg.query("select count(*)::int n from retur_bulan_baris r join retur_bulan h on h.id = r.retur_bulan_id where h.bulan = $1", [b])).rows[0].n);
+  const asli = console.log;
+  console.log = () => {};
+  try {
+    for (const st of ["DIPROSES", "KENDALA", "SUDAH DIBAYARKAN"]) {
+      await aturStatus(pg, id, st);
+      const sebelum = await jumlahBaris("FEBRUARI");
+      const t = await S.simpanReturBulanan("utama", "FEBRUARI", "g.xlsx", BERKAS4, true);
+      assert.equal(t.sukses, false, st);
+      assert.match(t.pesan, /tidak dapat diganti: sudah ada 1 laporan yang diproses, terkendala, atau dibayarkan/, st);
+      const h = await S.hapusReturBulanan("utama", "FEBRUARI");
+      assert.equal(h.sukses, false, st);
+      assert.match(h.pesan, /tidak dapat dihapus: sudah ada 1 laporan/, st);
+      assert.equal(await jumlahBaris("FEBRUARI"), sebelum, st + ": data tetap utuh");
+      assert.equal((await S.pratinjauReturBulanan("utama", "FEBRUARI", BERKAS4)).sudahAda.terproses, 1, st);
+      assert.deepEqual((await S.daftarReturBulanan("utama")).daftar.map((d) => [d.bulan, d.terproses]), [["FEBRUARI", 1], ["MARET", 0]], st);
+      assert.equal((await S.ambilReturBulanan("utama", "FEBRUARI")).sukses, true);
+    }
+    // bulan lain bebas; simpan tanpa timpa tetap dijawab "sudah ada" (bukan K14)
+    assert.equal((await S.simpanReturBulanan("utama", "MARET", "m2.xlsx", BERKAS4, true)).sukses, true);
+    assert.equal((await S.simpanReturBulanan("utama", "FEBRUARI", "g.xlsx", BERKAS4)).perluKonfirmasi, true);
+    // laporan kembali DIUSULKAN tetapi pernah masuk gelombang (daftar beku bendahara): tetap ditolak
+    await aturStatus(pg, id, "DIPROSES");
+    await pg.query("insert into retur_perbaikan_baris (perbaikan_id, laporan_id, no, nik, nama_pada_rekening, layanan, nomor_rekening, jumlah, kecamatan) select perbaikan_id, id, 1, nik, 'WARGA EMPAT', 'BILAL JENAZAH', '99900000000044', 400000, 'MEDAN AREA' from lapor_retur where id = $1", [id]);
+    await pg.query("update lapor_retur set status = 'DIUSULKAN' where id = $1", [id]);
+    assert.equal((await S.hapusReturBulanan("utama", "FEBRUARI")).sukses, false);
+    // DIBATALKAN (tanpa gelombang) dan DIUSULKAN murni tidak menghalangi
+    await pg.query("delete from retur_perbaikan_baris");
+    await pg.query("update lapor_retur set perbaikan_id = null, perbaikan_ke = null where id = $1", [id]);
+    assert.equal((await S.simpanReturBulanan("utama", "FEBRUARI", "g.xlsx", BERKAS4, true)).sukses, true);
+    await pg.query("update lapor_retur set status = 'DIBATALKAN' where id = $1", [id]);
+    assert.equal((await S.hapusReturBulanan("utama", "FEBRUARI")).sukses, true);
+  } finally { console.log = asli; }
 });
 
 test("Import ulang (timpa) dan Hapus TIDAK menghapus laporan; setelah import ulang status kembali terhitung dari laporan", opsi, async () => {

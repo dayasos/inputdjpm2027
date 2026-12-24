@@ -1,6 +1,7 @@
 import { sql } from "../_shared/db.ts";
 import { wajibSesi } from "../_shared/sesi.ts";
 import { TAHUN_AKTIF } from "../_shared/config.ts";
+import { hitungKompensasi } from "../_shared/nominalLayanan.ts";
 import {
   muatExcelJS,
   terapkanBorderData,
@@ -68,18 +69,8 @@ interface BarisHitung {
   jumlahDiterima: number;
 }
 
-// Port 1:1 formula kompensasi & potongan JKM/JKK dari distribusiDataLayanan() Kode.gs.
-function hitungKompensasi(layananUpper: string, umur: number): { kotor: number; jkm: number; jkk: number; diterima: number } {
-  let kotor: number;
-  if (layananUpper === "BILAL JENAZAH") kotor = umur < 65 ? 416800 : 400000;
-  else if (layananUpper === "GURU MAGHRIB MENGAJI") kotor = umur < 65 ? 616800 : 600000;
-  else if (layananUpper === "PENGGALI KUBUR") kotor = umur < 65 ? 366800 : 350000;
-  else kotor = umur < 65 ? 316800 : 300000;
-
-  const jkm = umur < 65 ? 10000 : 0;
-  const jkk = umur < 65 ? 6800 : 0;
-  return { kotor, jkm, jkk, diterima: kotor - (jkm + jkk) };
-}
+// Rumus kompensasi & potongan JKM/JKK (port 1:1 dari distribusiDataLayanan() Kode.gs) ada di _shared/nominalLayanan.ts,
+// dipakai bersama Proses Retur supaya angkanya tidak pernah berbeda.
 
 async function wajibUtama(token: string) {
   const sesi = await wajibSesi(token);
