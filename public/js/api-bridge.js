@@ -441,6 +441,8 @@ const AKSI_BACA_AMAN_DIRETRY = new Set([
   'pratinjauReturBulanan', 'daftarReturBulanan', 'ambilReturBulanan',
   // Realisasi DJPM (khusus UTAMA): SELECT murni (domains/realisasi.ts); pratinjau tidak menulis. simpan/hapus TIDAK diulang otomatis.
   'pratinjauRealisasiDjpm', 'daftarRealisasiDjpm', 'ambilRealisasiDjpm', 'rekapRealisasiDjpm',
+  // Realisasi BPJS TK (khusus UTAMA): SELECT murni (domains/realisasiBpjs.ts); pratinjau tidak menulis. simpan/hapus TIDAK diulang otomatis.
+  'pratinjauRealisasiBpjs', 'daftarRealisasiBpjs', 'ambilRealisasiBpjs', 'rekapRealisasiBpjs',
   'getKonteksLaporRetur', 'daftarReturWilayahSaya', 'periksaNikLaporRetur', 'daftarLaporReturSaya', // Retur & Kematian > Lapor Retur: SELECT murni (domains/laporRetur.ts); simpan/batalkan TIDAK diulang otomatis
   // Retur & Kematian > Proses Retur (khusus UTAMA): SELECT murni (domains/prosesRetur.ts). pratinjauProsesRetur memakai transaksi tanpa menulis. Aksi tulis TIDAK diulang otomatis.
   'ringkasanProsesRetur', 'daftarProsesRetur', 'pratinjauProsesRetur', 'ambilPerbaikanRetur', 'rekapProsesRetur',

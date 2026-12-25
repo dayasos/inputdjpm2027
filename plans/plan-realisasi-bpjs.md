@@ -1,6 +1,6 @@
 # Rencana: Realisasi BPJS TK (Bagian B) — import invoice BPJS Ketenagakerjaan
 
-Tanggal: 2026-12-25. Status: **BR1-BR14 DISETUJUI; P1-P6a DIJAWAB (2026-12-25). Tahap B0 TAYANG (b12cdb5, api v167). Tahap B1 (migrasi) SELESAI LOKAL, belum commit/produksi.**
+Tanggal: 2026-12-25. Status: **BR1-BR14 DISETUJUI; P1-P6a DIJAWAB (2026-12-25). Tahap B0 TAYANG (b12cdb5, api v167). Tahap B1 (migrasi) TAYANG di produksi + push (777c347). Tahap B2 (SheetJS, pembaca, pencocokan, server) SELESAI LOKAL, belum commit.**
 
 Lanjutan `plans/plan-realisasi.md` (Bagian A = Realisasi DJPM, sudah tayang 2026-12-24). Tempatnya: menu **Pembayaran** > tab
 **Realisasi** > sub-tab **Realisasi BPJS TK** (cyan, R9), yang sekarang masih berisi tulisan "menyusul".
@@ -326,7 +326,8 @@ Pembatalan (selama kosong): drop table public.realisasi_bpjs_baris, public.reali
 - `total_dibayar` dihitung server = jumlah Total Iuran baris `dibayar`; kesamaannya dengan isi baris dijaga server dan diuji (database
   hanya menjaga 0 ≤ total_dibayar ≤ total_iuran).
 - Tanpa foreign key ke data_detail (dipartisi per tahun, baris bisa diganti; pola realisasi_djpm).
-- Tanpa indeks NIK dulu (rekap memakai Map di server); ditambah nanti bila Lapor Kematian/Rekap memerlukannya.
+- Indeks NIK: TIDAK ada di migrasi B1, tetapi ditambahkan oleh migrasi lanjutan `20261225110000_realisasi_bpjs_indeks_nik.sql` (Tahap B2): indeks
+  `(realisasi_id, nik)` supaya anti-join "diusulkan tidak ditagih" di aksi daftar tidak bergantung pada statistik tabel (lihat catatan B2 bagian 11).
 - **Volume**: ±11 ribu baris/bulan; uji B1 mengukur 11.400 baris dengan semua kolom terisi < 6 MB (tabel + indeks), jadi ±40-70 MB/tahun
   dalam skenario terburuk. Database sekarang 169 MB dari 500 MB paket gratis (`pembayaran_baris` 24 ribu baris = 12 MB). Aman, tetapi
   dicatat untuk pemantauan kuota.
@@ -501,3 +502,40 @@ Tidak ada perbaikan data (12.3).
   1275 (1271 lulus, 2 gagal lama tanggal, 2 dilewati). Nomor wadah BPJS disamarkan di rencana (tidak masuk repo).
 - 2026-12-25: **Tahap B1 SELESAI LOKAL (belum commit/produksi)**: `supabase/migrations/20261225100000_realisasi_bpjs.sql` (2 tabel, 6 batasan bernama, RLS, hak dicabut, idempoten, petunjuk pembatalan) + `scripts/uji/realisasi-bpjs-migrasi-pg.test.mjs` (24 uji PGlite: struktur, kunci unik, batasan tiap kolom, TIDAK ADA DI 2027 kosong & tak dibayar, dikenali lengkap, P6/P6a, usia >= 65 tak dipersoalkan, cascade, ganti atomik, akun dihapus, FK, indeks, volume 11.400 baris < 6 MB, hak & RLS, idempoten, hanya menambah (realisasi_djpm utuh), tanpa bentrok nama & berurutan, pembatalan, SINKRON dengan plan 6.1). Mutasi: 41 kerusakan unik pada migrasi, semua tertangkap (3 yang semula lolos ternyata kelemahan uji: bulan DESEMBER tak diuji positif, iuran negatif tertutup oleh batasan total, pola mutasi salah; uji diperkuat). Plan 6.1 disesuaikan dengan migrasi final (3 penegasan). Produksi (SELECT saja): tak ada objek realisasi_bpjs*, tabel akun ada, migrasi terakhir lapor_retur_nama_rekening (20261224152530). Suite 1299 (1295 lulus, 2 gagal lama tanggal, 2 dilewati). Berikutnya (izin terpisah per langkah): commit lokal B1 -> terapkan migrasi di produksi (tabel kosong, tanpa dampak ke pengguna) -> push. Lalu B2 (SheetJS + pembaca + modul cocok + server).
 - 2026-12-25 (tinjauan ulang B1, SELECT produksi): **catatan wajib untuk B2** -- `data_detail.tgl_status` bertipe **timestamptz** dan TERISI di semua 13.044 baris 2027 (untuk yang AKTIF isinya waktu dibuat/diaktifkan, bukan tanggal kejadian); Lapor Kematian mengisinya dengan tanggal kejadian pukul 00.00 **WIB** (= 17.00 UTC hari sebelumnya). Maka server B2 WAJIB: (1) menilai P6a hanya untuk status NONAKTIF (status mengandung "AKTIF" tanpa "TIDAK" = dibayar, tgl_status diabaikan); (2) mengubah tgl_status ke tanggal dengan `(tgl_status at time zone 'Asia/Jakarta')::date` sebelum dibandingkan dengan tanggal 1 bulan invoice dan sebelum disimpan ke kolom `date` baris; (3) diuji dengan kasus tepi 00.00 WIB tanggal 1 (harus dihitung tanggal 1, bukan 31 bulan sebelumnya). Kolom `realisasi_bpjs_baris.tgl_status date` sudah tepat; migrasi tidak perlu diubah. Semua 13.044 baris 2027 punya nama, layanan, status, dan NIK 16 digit (batasan "dikenali lengkap" aman untuk data nyata).
+
+- 2026-12-25: **Tahap B2 SELESAI LOKAL (belum commit/produksi)**.
+  - **SheetJS 0.20.3 build `full`** (930 KB) disalin ke `public/js/vendor/xlsx.full.min.js` + `xlsx.LICENSE.txt` (Apache-2.0). SHA-256 =
+    `cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41` (diuji; berkas tidak berubah diam-diam). Dicoba lagi pada berkas asli:
+    `mini` GAGAL membaca .xls (`parse_xlscfb is not defined`), `core` GAGAL (galat di dalam pembacaan), `full` BERHASIL (10.103 baris x 18 kolom).
+    Maka build **`full`** dipakai (keputusan 3.2 final). Dibaca dengan opsi aman (tanpa rumus/HTML/gaya/tanggal), diuji dengan pemalsu. `sheetRows` sengaja TIDAK dipakai (lihat tinjauan B2).
+  - **Pembaca** `public/js/realisasi-bpjs-baca-berkas.js` (UMD murni): kolom dari judul, BR9 (nomor baris tanpa isi NIK/nama, maks. 10 contoh), NIK 16 digit /
+    angka besar -> "ubah ke Teks", Total = JHT+JKK+JKM, baris total berjaga-jaga, lembar tersembunyi dilewati, dua lembar berisi data ditolak, batas 25.000 baris
+    dan 15 MB, nomor wadah dari nama berkas, `gabungkan` beberapa berkas. **Berkas asli** (lokal, hanya angka): 10.102 baris, total Rp169.713.600, 123 baris usia >= 65,
+    1 baris NPW, 0 NIK ganda, **772 ms** di Node.
+  - **Modul murni** `_shared/realisasiBpjsCocok.ts`: periksa masukan, pencocokan (DIUSULKAN -> TIDAK DIUSULKAN -> TIDAK ADA DI 2027), P6/P6a (status dinilai pada awal
+    bulan invoice, tanggal WIB), ringkasan, rekap per layanan. Keputusan kecil yang diambil: nama pada baris DIUSULKAN = nama di daftar usulan (yang dikirim ke BPJS),
+    TIDAK DIUSULKAN = nama di data 2027; umur dari data 2027 sekarang (cadangan: usulan); NIK ganda di data: yang id-nya = data_detail_id usulan, lalu AKTIF, lalu id terkecil;
+    data tidak lengkap turun ke urutan berikutnya (tidak menggagalkan impor).
+  - **Server** `domains/realisasiBpjs.ts` (6 aksi, semua `wajibUtama`): pratinjau, simpan (pencocokan DIULANG; ganti = hapus+tulis SATU transaksi; total_dibayar dihitung server),
+    daftar, ambil (5.000/halaman), hapus, rekap. Terdaftar di `index.ts`; 4 aksi baca di `AKSI_BACA_AMAN_DIRETRY` (`api-bridge.js`); Verifikator ditolak (daftar-putih, default tolak).
+    `tgl_status` dikonversi `at time zone 'Asia/Jakarta'` di SQL (diuji: 00.00 WIB tanggal 1 = dibayar; 23.59 WIB 31 Desember = tidak).
+  - **TEMUAN KINERJA**: kueri daftar ("diusulkan tidak ditagih", anti-join lewat NIK) memakan **34 detik** pada 11.400 x 11.400 baris selama statistik tabel belum ada (Postgres memilih
+    nested loop; **30 ms** sesudah ANALYZE). Diperbaiki dengan **migrasi lanjutan** `20261225110000_realisasi_bpjs_indeks_nik.sql` (indeks `(realisasi_id, nik)`, hanya menambah):
+    kini 62 ms tanpa statistik. Migrasi ini WAJIB diterapkan di produksi SEBELUM api baru (Tahap B6).
+  - **Uji**: pembaca 19 (1 berkas asli opsional via `BERKAS_BPJS_ASLI`), pencocokan 21 (+ tolok ukur CPU murni 11.400 baris: 230 ms), server PGlite 18 (pratinjau, zona waktu, simpan, ganti/konfirmasi,
+    simpan bersamaan, keamanan, peran, masukan rusak, tanpa usulan, daftar, ambil/paging, hapus, rekap, salinan beku, nomor wadah, tolok ukur 11.400 baris: pratinjau 0,7 dtk, simpan 1,3 dtk, rekap 0,6 dtk, tabel 3,4 MB),
+    indeks 5. **Mutasi: 51 kerusakan aturan semuanya tertangkap** (3 yang semula lolos = kelemahan uji: preferensi AKTIF pada NIK ganda, opsi aman SheetJS, pembersihan nomor wadah; uji diperkuat).
+    Periksa tipe TypeScript (tsc strict) pada 2 berkas baru: bersih (hanya galat lingkungan Deno yang sama dengan modul DJPM).
+  - Berikutnya: B3 layar, B4 Excel, B5 tinjauan, B6 tayang (migrasi indeks -> api -> `?v=` + CSS + push -> Worker; izin per langkah).
+
+- 2026-12-25: **Tinjauan mendalam B2** (sebelum commit). Produksi (SELECT/EXPLAIN saja): NIK 2026 (12.030) dan daftar BPJS semuanya 16 digit, 0 NIK ganda di 2027, indeks NIK per partisi ada;
+  kueri data 11.400 NIK = ±1 dtk waktu DATABASE lewat indeks (bukan CPU fungsi). api-bridge: batas waktu 58 dtk, tanpa batas ukuran kiriman tambahan, tanpa cache untuk aksi ini. Perbaikan:
+  1. **`sheetRows` dihapus** dari pembaca: opsi itu memotong baris DIAM-DIAM (berkas dengan banyak baris kosong di sela data bisa kehilangan baris akhir) -> melanggar BR9. Pengaman ukuran
+     tetap: 15 MB + 25.000 baris data. Diuji (600 baris kosong di sela data, semua baris terbaca).
+  2. **Cadangan lewat `data_detail_id`** (plan 4.3 "lewat data_detail_id/NIK" yang semula hanya NIK): NIK invoice ada di daftar usulan tetapi NIK penerima di data 2027 sudah dikoreksi -> dikenali
+     lewat id usulan (DIUSULKAN, status & tanggal WIB dari data itu, keterangan "NIK di data 2027 sudah berbeda"); NIK langsung tetap didahulukan. Bila orang yang sama JUGA ditagih dengan NIK
+     barunya -> keduanya dihitung (itu yang ditagih) + peringatan "periksa tagihan ganda".
+  3. **Baris hitungan** di bawah data ("Jumlah peserta: n") diterima; baris total yang angkanya bukan total maupun jumlah peserta tetap gagal.
+  4. Respons pratinjau/konfirmasi tidak lagi memuat id internal kepala.
+  Uji Realisasi BPJS menjadi 94 (1 dilewati = berkas asli opsional); **mutasi: 61 dijalankan (3 pola usang diganti), 59 tertangkap, 2 lolos = mutan SETARA** (saringan NIK 2026 untuk baris yang dikenali lewat id; saringan tahun pada pencarian id --
+  id data_detail unik lintas tahun) yang tidak mengubah perilaku. tsc strict bersih. Suite 1.369 (2 gagal lama tanggal). Berkas asli tetap 10.102 baris / Rp169.713.600 (786 ms).
