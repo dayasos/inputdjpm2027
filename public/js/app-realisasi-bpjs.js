@@ -22,8 +22,14 @@
   var urutanDaftar = 0;
   var urutanRekap = 0;
   var urutanRincian = 0;
+  var urutanUnduh = 0;
   var generasi = 0;       // naik saat layar dikosongkan (keluar/ganti akun): pekerjaan lama tidak boleh menggambar/memberi pesan lagi
   var lihat = null;       // { bulan, kepala, baris, hasilSaring, cari, halaman } -- isi "Lihat" yang sedang tampil
+
+  // Versi skrip ini (?v=...) dipakai juga untuk memuat penyusun Excel.
+  var VERSI = '';
+  try { VERSI = ((document.currentScript && /[?&]v=([^&]+)/.exec(document.currentScript.src)) || [])[1] || ''; } catch (_e) { VERSI = ''; }
+  var modulExcel = null;  // Promise pemuatan app-realisasi-bpjs-excel.js (dimuat sekali, saat unduh pertama)
 
   // ---------------------------------------------------------------- pembantu
   function buat(tag, kelas, teks) {
@@ -60,6 +66,21 @@
   }
   function waktuIndo(w) { return w ? new Date(w).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) : ''; }
   function tanggalIndo(t) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t || ''); return m ? m[3] + '-' + m[2] + '-' + m[1] : (t || ''); }
+  function muatModulExcel() {
+    if (global.djpmRealisasiBpjsExcel) return Promise.resolve(global.djpmRealisasiBpjsExcel);
+    if (!modulExcel) {
+      modulExcel = new Promise(function (resolve, reject) {
+        var sk = document.createElement('script');
+        var gagal = function () { sk.remove(); modulExcel = null; reject(new Error('Penyusun Excel gagal dimuat. Periksa koneksi, lalu coba lagi.')); };
+        sk.src = '/js/app-realisasi-bpjs-excel.js' + (VERSI ? '?v=' + VERSI : '');
+        sk.onload = function () { if (global.djpmRealisasiBpjsExcel) resolve(global.djpmRealisasiBpjsExcel); else gagal(); };
+        sk.onerror = gagal;
+        document.head.appendChild(sk);
+      });
+    }
+    return modulExcel;
+  }
+
   function opsiBulan(select, nilai) {
     BULAN.forEach(function (b) { var o = buat('option', '', b); o.value = b; select.appendChild(o); });
     select.value = nilai;
@@ -427,7 +448,9 @@
         btnLihat.dataset.bulan = b;
         var hapus = tombol('Hapus', BAHAYA + ' ml-1', function () { hapusTersimpan(b, d, hapus); });
         hapus.dataset.bulan = b;
-        sel.appendChild(btnLihat); sel.appendChild(hapus);
+        var unduh = tombol('Unduh Excel', GARIS + ' ml-1', function () { unduhExcel(b, unduh); });
+        unduh.dataset.bulan = b;
+        sel.appendChild(btnLihat); sel.appendChild(unduh); sel.appendChild(hapus);
         tr.appendChild(sel);
         t.badan.appendChild(tr);
       });
@@ -440,12 +463,12 @@
     });
   }
 
-  /** Ambil semua halaman server (5.000 baris/halaman) berurutan. */
-  function ambilSemua(bulan, nomor, gen) {
+  /** Ambil semua halaman server (5.000 baris/halaman) berurutan. `masih()` = permintaan ini belum basi; `kode` membedakan permintaan (api-bridge menggabungkan yang berargumen sama). */
+  function ambilSemua(bulan, kode, masih) {
     var kepala = null, semua = [];
     function halaman(h) {
-      return server('ambilRealisasiBpjs', [bulan, h, 'l' + nomor + '-' + h]).then(function (res) {
-        if (gen !== generasi || nomor !== urutanLihat) return null;
+      return server('ambilRealisasiBpjs', [bulan, h, kode + '-' + h]).then(function (res) {
+        if (!masih()) return null;
         if (!res || !res.sukses) throw new Error((res && res.pesan) || 'Gagal memuat realisasi.');
         // Diganti admin lain di sela halaman: jangan campur isi lama dan baru.
         if (kepala && String(kepala.dibuatAt) !== String(res.kepala.dibuatAt)) throw new Error('Realisasi bulan ' + bulan + ' baru saja diganti. Klik Lihat lagi.');
@@ -462,7 +485,7 @@
     var nomor = ++urutanLihat;
     var gen = generasi;
     setTombolMemuat(btn, 'Memuat...');
-    ambilSemua(bulan, nomor, gen).then(function (h) {
+    ambilSemua(bulan, 'l' + nomor, function () { return gen === generasi && nomor === urutanLihat; }).then(function (h) {
       pulihkanTombol(btn);
       if (!h || gen !== generasi || nomor !== urutanLihat) return;
       lihat = { bulan: bulan, kepala: h.kepala, baris: h.baris, hasil: '', cari: '', halaman: 1 };
@@ -540,6 +563,30 @@
     pilih.addEventListener('change', function () { L.hasil = pilih.value; L.halaman = 1; isi(); });
     cari.addEventListener('input', function () { L.cari = cari.value; L.halaman = 1; isi(); });
     isi();
+  }
+
+  /** "Realisasi BPJS TK <BULAN> 2027.xlsx": semua baris tersimpan + rekap (dengan rincian semua layanan). Disusun di browser. */
+  function unduhExcel(bulan, btn) {
+    var gen = generasi;
+    var nomor = ++urutanUnduh;
+    var masih = function () { return gen === generasi; };
+    setTombolMemuat(btn, 'Menyusun...');
+    var X = null;
+    Promise.all([ambilSemua(bulan, 'u' + nomor, masih), server('rekapRealisasiBpjs', [bulan, '*', 'u' + nomor]), muatModulExcel()]).then(function (h) {
+      var isi = h[0], rekap = h[1];
+      X = h[2];
+      if (!masih() || !isi) return null;
+      if (!rekap || !rekap.sukses) throw new Error((rekap && rekap.pesan) || 'Gagal memuat rekap.');
+      // Rekap harus dari realisasi yang sama dengan baris yang diambil (bisa diganti admin lain di sela permintaan).
+      var rupiahBaris = isi.baris.reduce(function (t, b) { return t + Number(b.totalIuran || 0); }, 0);
+      if (!rekap.ringkas || rekap.ringkas.totalInvoice.orang !== isi.baris.length || rekap.ringkas.totalInvoice.rupiah !== rupiahBaris) throw new Error('Realisasi bulan ' + bulan + ' baru saja diganti. Klik Unduh Excel lagi.');
+      return X.susun({ bulan: bulan, kepala: isi.kepala, baris: isi.baris, rekap: rekap, daftarPembayaranAda: !!rekap.daftarPembayaranAda, daftarPembayaranPer: waktuIndo(rekap.daftarPembayaranPer) });
+    }).then(function (berkas) {
+      if (!berkas || !masih()) return;
+      X.simpanBerkas(berkas, X.namaBerkas(bulan));
+      pulihkanTombol(btn);
+      toast('Realisasi BPJS TK ' + bulan + ' diunduh.', 'sukses');
+    }).catch(function (e) { pulihkanTombol(btn); if (masih()) toastGalat(e); });
   }
 
   function hapusTersimpan(bulan, d, btn) {
@@ -664,7 +711,7 @@
 
   /** Kosongkan layar dan data (keluar/ganti akun; tombol Keluar tidak memuat ulang halaman): isi invoice tidak boleh tersisa. */
   function kosongkan() {
-    generasi++; urutan++; urutanLihat++; urutanDaftar++; urutanRekap++; urutanRincian++;
+    generasi++; urutan++; urutanLihat++; urutanDaftar++; urutanRekap++; urutanRincian++; urutanUnduh++;
     pratinjau = null; lihat = null;
     if (el.wadah) el.wadah.textContent = '';
     el = {};

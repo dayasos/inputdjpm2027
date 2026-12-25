@@ -32,6 +32,7 @@ const USULAN = [usul(1, "WARGA SATU", "BILAL JENAZAH"), usul(2, "WARGA DUA", "IM
 const NIK_2026 = new Set([nik(6)]);
 const AWAL = { OKTOBER: "2027-10-01", NOVEMBER: "2027-11-01" };
 let usulanAda = true;
+let rekapBasi = false;    // tiruan: rekap berasal dari isi bulan yang berbeda (diganti di sela permintaan unduh)
 let gantiDiSela = false;   // tiruan: bulan itu diganti admin lain tepat sesudah halaman 1 diambil
 const simpanan = new Map();   // BULAN -> { kepala, baris, ringkasan }
 const lambat = new Map();
@@ -87,7 +88,9 @@ function jawab(a, argsMentah) {
   if (a === "hapusRealisasiBpjs") { const ada = simpanan.delete(bulan); return { sukses: ada, pesan: ada ? "Realisasi BPJS TK bulan " + bulan + " dihapus." : "tidak ditemukan" }; }
   if (a === "rekapRealisasiBpjs") {
     const v = simpanan.get(bulan); if (!v) return { sukses: false, pesan: "Realisasi BPJS TK bulan " + bulan + " belum ada." };
-    return { sukses: true, tahun: 2027, bulan, daftarPembayaranAda: usulanAda, daftarPembayaranPer: usulanAda ? "2027-10-02T03:04:00Z" : null, ...rekapBpjs(v.baris, usulanAda ? USULAN : [], args[1] || "") };
+    const h = rekapBpjs(v.baris, usulanAda ? USULAN : [], args[1] || "");
+    if (rekapBasi) { rekapBasi = false; h.ringkas = { ...h.ringkas, totalInvoice: { orang: h.ringkas.totalInvoice.orang + 1, rupiah: h.ringkas.totalInvoice.rupiah + 16800 } }; }
+    return { sukses: true, tahun: 2027, bulan, daftarPembayaranAda: usulanAda, daftarPembayaranPer: usulanAda ? "2027-10-02T03:04:00Z" : null, ...h };
   }
   return { sukses: false, pesan: "aksi tak dikenal" };
 }
@@ -281,6 +284,28 @@ try {
   await klik("#bpjs-lihat-tutup");
   cek("  Tutup: tampilan Lihat dikosongkan", (await js("document.getElementById('bpjs-lihat').textContent")) === "");
 
+  // ---- Unduh Excel (B4)
+  cek("Penyusun Excel BPJS TIDAK dimuat sebelum tombol Unduh Excel diklik", await js("!window.djpmRealisasiBpjsExcel"));
+  await js("window.__unduhan = []; window.__namaUnduh = ''; const asli = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__unduhan.push(b); return asli(b); }; HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__namaUnduh = this.download; return; } return HTMLElement.prototype.click.call(this); }; true");
+  const sebelumUnduh = panggilan.length;
+  await klikTombolBulan("#bpjs-daftar", "Unduh Excel", "OKTOBER");
+  await tungguSampai("window.__unduhan.length > 0 && !!window.__namaUnduh", "unduhan Excel BPJS", 80);
+  const xl = await js(`(async () => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await window.__unduhan.at(-1).arrayBuffer());
+    const lembar = (n) => { const w = wb.getWorksheet(n); const r = []; w.eachRow((row) => r.push(row.values.slice(1).map((v) => (v && typeof v === 'object' && v.richText ? v.richText.map((p) => p.text).join('') : v)))); return r; };
+    return { nama: window.__namaUnduh, lembar: wb.worksheets.map((w) => w.name), bayar: lembar('BPJS TK Bayar'), tidak: lembar('Tidak Dibayarkan'), tagih: lembar('Diusulkan Tidak Ditagih') }; })()`);
+  cek("Unduh Excel: nama berkas dan 6 lembar", xl.nama === "Realisasi BPJS TK OKTOBER 2027.xlsx" && xl.lembar.join("|") === "BPJS TK Bayar|Tidak Dibayarkan|Rekap per Layanan|Ditagih Tidak Diusulkan|Diusulkan Tidak Ditagih|Catatan BPJS", xl.nama + " " + xl.lembar.join("|"));
+  cek("  BPJS TK Bayar: judul kolom lama di baris 1, 3 peserta dibayar urut invoice (NIK 1, 2, 4), nama penerima, NIK teks", JSON.stringify(xl.bayar) === JSON.stringify([["NO", "NAMA", "NIK", "LAYANAN", "KECAMATAN", "KELURAHAN"], [1, "WARGA SATU", nik(1), "BILAL JENAZAH", "MEDAN SELAYANG", "ASAM KUMBANG"], [2, "WARGA DUA", nik(2), "IMAM MASJID", "MEDAN SELAYANG", "ASAM KUMBANG"], [3, "WARGA EMPAT", nik(4), "IMAM MASJID", "MEDAN SELAYANG", "ASAM KUMBANG"]]), JSON.stringify(xl.bayar));
+  cek("  Tidak Dibayarkan: WARGA TIGA (MENINGGAL DUNIA sejak 10-09-2027) dan WARGA ENAM (tidak ada di 2027, ada di 2026) + jumlah Rp33.600", /WARGA TIGA.*MENINGGAL DUNIA sejak 10-09-2027/.test(JSON.stringify(xl.tidak)) && /WARGA ENAM.*Tidak ada di data 2027 \(ada di data 2026\)/.test(JSON.stringify(xl.tidak)) && /JUMLAH \(2 peserta\)",[^\]]*33600/.test(JSON.stringify(xl.tidak)), JSON.stringify(xl.tidak));
+  cek("  Diusulkan Tidak Ditagih memuat WARGA LIMA (dari rekap semua layanan)", /WARGA LIMA/.test(JSON.stringify(xl.tagih)), JSON.stringify(xl.tagih));
+  const mintaUnduh = panggilan.slice(sebelumUnduh).map((p) => p.a + ":" + JSON.stringify(p.args.slice(0, 2)));
+  cek("  yang diminta: semua halaman ambil (3) + rekap '*' untuk bulan itu, tanpa simpan/hapus; tombol pulih; toast sukses", mintaUnduh.filter((m) => /^ambil/.test(m)).length === 3 && mintaUnduh.includes('rekapRealisasiBpjs:["OKTOBER","*"]') && !mintaUnduh.some((m) => /simpan|hapus/.test(m)) && await js("[...document.querySelectorAll('#bpjs-daftar button')].every((b) => !b.disabled)") && /diunduh/.test(await teks("#toast-container")), mintaUnduh.join(","));
+  const nUnduh = await js("window.__unduhan.length");
+  await js("document.getElementById('toast-container').textContent = ''; true");
+  rekapBasi = true;
+  await klikTombolBulan("#bpjs-daftar", "Unduh Excel", "OKTOBER");
+  await tungguSampai("/baru saja diganti/.test(document.getElementById('toast-container').textContent)", "pesan rekap basi");
+  cek("  rekap dan baris dari isi bulan berbeda (diganti di sela): TIDAK ada berkas terunduh, pesan jelas, tombol pulih", (await js("window.__unduhan.length")) === nUnduh && await js("[...document.querySelectorAll('#bpjs-daftar button')].every((b) => !b.disabled)"), await teks("#toast-container"));
+
   // ---- ganti (bulan yang sama): peringatan + dialog
   await pilihBerkas([FILE_A]);
   await proses();
@@ -363,7 +388,7 @@ try {
   for (const p of ["KECAMATAN", "GURU MAGHRIB MENGAJI", "MUI", "VERIFIKATOR"]) {
     semuaAksi.length = 0;
     await masuk(p);
-    cek(`Peran ${p}: SheetJS, pembaca invoice, dan layar BPJS TIDAK dimuat; tanpa permintaan Realisasi`, await js("!document.getElementById('tools-tab-nav') && !window.XLSX && !window.djpmRealisasiBpjs && !window.djpmRealisasiBpjsBaca") && semuaAksi.every((a) => !/Realisasi/.test(a)), JSON.stringify(semuaAksi));
+    cek(`Peran ${p}: SheetJS, pembaca invoice, dan layar BPJS TIDAK dimuat; tanpa permintaan Realisasi`, await js("!document.getElementById('tools-tab-nav') && !window.XLSX && !window.djpmRealisasiBpjs && !window.djpmRealisasiBpjsBaca && !window.djpmRealisasiBpjsExcel") && semuaAksi.every((a) => !/Realisasi/.test(a)), JSON.stringify(semuaAksi));
   }
 
   cek("Tidak ada galat JavaScript", galatJs.length === 0, JSON.stringify(galatJs));

@@ -551,3 +551,14 @@ Tidak ada perbaikan data (12.3).
   membaca `vendor/xlsx.full.min.js` (masuk di B2) sehingga kata acak SheetJS jadi aturan CSS sampah -> dikecualikan di `tailwind.input.css`; CSS kini
   hanya bertambah 6 aturan cyan. (4) Subjudul halaman Realisasi kini menyebut invoice BPJS TK. (5) Uji layar DJPM lama disesuaikan (sub-tab BPJS tidak
   lagi "menyusul"). Uji layar BPJS + DJPM lulus; mutasi layar 14/16 tertangkap (2 setara); suite unit 1369 (2 gagal lama yang bergantung tanggal).
+- **B4 (Excel) selesai LOKAL, belum commit** (2026-12-25): `public/js/app-realisasi-bpjs-excel.js` (baru; dimuat saat Unduh Excel pertama) menyusun
+  "Realisasi BPJS TK <BULAN> 2027.xlsx" di browser: BPJS TK Bayar (6 kolom lama, baris 1 judul kolom, hanya DIBAYAR, urutan invoice, tanpa total),
+  Tidak Dibayarkan (alasan + jumlah), Rekap per Layanan (+ tidak dibayarkan, total invoice, ringkas BR13), Ditagih Tidak Diusulkan, Diusulkan Tidak
+  Ditagih, Catatan BPJS (IURAN JKK lalu JKM). Tombol Unduh Excel di daftar tersimpan: ambil semua halaman + rekap '*', menolak bila rekap dan baris
+  berasal dari isi bulan berbeda (jumlah orang/rupiah tidak sama). Uji unit `realisasi-bpjs-excel.test.mjs` (10; 11.000 baris ±0,7 dtk, 0,35 MB),
+  uji layar diperluas; mutasi 20/20 tertangkap. CSS tidak berubah.
+- **Tinjauan mendalam B4** (2026-12-25, lokal): (1) P6a "tetap dibayar, dengan keterangan statusnya" belum tampak di Excel -> lembar Catatan BPJS kini
+  mencatat peserta yang statusnya berubah dalam/sesudah awal bulan invoice (masih dibayar bulan ini; bulan berikutnya tidak); (2) baris TIDAK
+  DIBAYARKAN/TOTAL INVOICE di Rekap per Layanan diberi judul kecil PESERTA INVOICE | ORANG | RUPIAH (angkanya semula tampak di bawah judul kolom
+  DIBAYAR); (3) catatan panjang di sel gabungan diberi tinggi baris (Excel tidak menyesuaikan sendiri). Diketahui, tidak diubah: alasan "ada di data
+  2026" tanpa layanan 2026 (tidak disimpan sejak B2). Uji unit 12, uji layar lulus, mutasi 25/25, suite 1381 (2 gagal lama bergantung tanggal).
