@@ -1,6 +1,6 @@
 # Rencana: Realisasi BPJS TK (Bagian B) — import invoice BPJS Ketenagakerjaan
 
-Tanggal: 2026-12-25. Status: **BR1-BR14 DISETUJUI; P1-P6a DIJAWAB (2026-12-25). Tahap B0 TAYANG (b12cdb5, api v167). Tahap B1 (migrasi) TAYANG di produksi + push (777c347). Tahap B2 (SheetJS, pembaca, pencocokan, server) SELESAI LOKAL, belum commit.**
+Tanggal: 2026-12-25. Status: **BR1-BR14 DISETUJUI; P1-P6a DIJAWAB (2026-12-25). Tahap B0 TAYANG (b12cdb5, api v167). Tahap B1 (migrasi) TAYANG di produksi + push (777c347). Tahap B2-B4 (SheetJS+pembaca+server, layar, Excel) SELESAI + COMMIT LOKAL (054e490, b5e45e0, b6ef461), belum push/tayang; B5 tinjauan SELESAI 2026-12-25; berikutnya B6 (tayang, izin per langkah).**
 
 Lanjutan `plans/plan-realisasi.md` (Bagian A = Realisasi DJPM, sudah tayang 2026-12-24). Tempatnya: menu **Pembayaran** > tab
 **Realisasi** > sub-tab **Realisasi BPJS TK** (cyan, R9), yang sekarang masih berisi tulisan "menyusul".
@@ -406,7 +406,7 @@ Pembatalan (selama kosong): drop table public.realisasi_bpjs_baris, public.reali
 | **B1** | Migrasi `realisasi_bpjs` + uji migrasi (lokal) |
 | **B2** | SheetJS (pilih build, sidik SHA-256, lisensi) + pembaca berkas + `realisasiBpjsCocok` + server + uji + uji berkas asli + tolok ukur |
 | **B3** | Layar: sub-tab Realisasi BPJS TK (import, pratinjau, tersimpan, Lihat, rekap) |
-| **B4** | Excel (BPJS TK Bayar + 4 lembar) |
+| **B4** | Excel (BPJS TK Bayar + 5 lembar pendukung; selesai) |
 | **B5** | Tinjauan menyeluruh B1-B4 |
 | **B6** | Tayang atas izin per langkah: migrasi -> `api` -> naikkan `?v=` (skrip + CSS) + push -> Worker. **Uji nyata aman**: Pratinjau saja dengan contoh invoice 2026 terhadap daftar BPJS Januari 2027 (tidak menyimpan apa pun). Import sungguhan menunggu invoice Januari 2027 |
 | (sesudahnya) | Tab **Rekap** (DJPM, BPJS TK, Retur) di menu Pembayaran: rencana terpisah |
@@ -562,3 +562,27 @@ Tidak ada perbaikan data (12.3).
   DIBAYARKAN/TOTAL INVOICE di Rekap per Layanan diberi judul kecil PESERTA INVOICE | ORANG | RUPIAH (angkanya semula tampak di bawah judul kolom
   DIBAYAR); (3) catatan panjang di sel gabungan diberi tinggi baris (Excel tidak menyesuaikan sendiri). Diketahui, tidak diubah: alasan "ada di data
   2026" tanpa layanan 2026 (tidak disimpan sejak B2). Uji unit 12, uji layar lulus, mutasi 25/25, suite 1381 (2 gagal lama bergantung tanggal).
+
+## 13. Tahap B5: tinjauan menyeluruh B1-B4 (2026-12-25) dan daftar langkah B6
+
+### 13.1 Hasil tinjauan (semua dibandingkan dengan bagian 3-6 dan BR1-BR14, P1-P6a)
+| Bagian | Hasil |
+|---|---|
+| Migrasi (B1 + indeks B2) | Sesuai 6.1: 2 tabel, 4+13 batasan, RLS aktif tanpa policy, hak anon/authenticated dicabut, unique (tahun, bulan), indeks (realisasi_id, nik). Hanya MENAMBAH objek. Migrasi inti SUDAH di produksi; migrasi indeks BELUM |
+| Pembaca (3.1) | Sesuai, kecuali satu penyimpangan SENGAJA yang dicatat: opsi sheetRows tidak dipakai (memotong baris diam-diam, melanggar BR9). Pengaman ukuran = 15 MB + 25.000 baris. Berkas asli (10.102 baris) lulus uji; tanpa isi NIK/nama di pesan galat |
+| Server | 6 aksi, semuanya wajibUtama (hanya UTAMA; VERIFIKATOR ditolak gerbang daftar-putih bawaan); data kiriman browser hanya NIK+isi invoice, penerima dicocokkan ulang server; simpan = hapus+tulis satu transaksi, ganti wajib konfirmasi, unique(tahun,bulan) jadi pagar; log tanpa NIK/nama; total_dibayar dihitung server |
+| Aturan bayar (P3, P6, P6a) | Sesuai: tidak ada di 2027 = tidak dibayar; bukan AKTIF sebelum tanggal 1 bulan invoice (atau tanpa tanggal) = tidak dibayar; berubah dalam/sesudah bulan itu = dibayar dengan keterangan (kini juga di Catatan BPJS); status memakai tafsir AKTIF yang sama dengan Tarik Data Pembayaran; tanggal status dibaca dalam WIB |
+| Layar (4.2-4.6) | Sesuai; tambahan yang tidak ada di rencana: Lihat memuat semua halaman dan menyaring di browser; peringatan "diganti admin lain di sela" |
+| Excel (4.7) | Sesuai: "BPJS TK Bayar" = 6 kolom lama, hanya yang dibayar, urutan invoice, NAMA = nama penerima. Lembar pendukung 5 (rencana: 4 + Catatan) |
+| Keamanan | Isi invoice selalu textContent; teks mirip rumus tetap teks di Excel; CSP script-src self cukup (SheetJS tanpa eval/Function, dimuat dari origin sendiri); SheetJS dimuat hanya untuk Admin Utama dan hanya saat sub-tab dibuka; sidik SHA-256 diuji |
+| Kinerja (paket free) | Pratinjau/simpan 11.400 baris di PGlite 0,6-3,5 dtk (batas Worker 30 dtk); daftar 52-120 ms dengan indeks; Excel 11.000 baris tersusun ±0,7 dtk di browser; tabel ±3,4 MB per bulan; kiriman ±2 MB |
+| Uji | Suite 1381 (2 gagal lama bergantung tanggal); uji berkas asli 22/22; uji layar BPJS + DJPM lulus; mutasi layar 16/16 (+2 setara), Excel 25/25, server 61 (+2 setara) |
+| Tidak diubah (diketahui) | Alasan "ada di data 2026" tanpa nama layanan 2026 (tidak disimpan sejak B2); 3 keterangan pratinjau (NIK ganda di data, dikenali lewat usulan, data tidak lengkap) tidak tampil di Lihat/Excel karena tidak disimpan |
+
+### 13.2 Daftar langkah B6 (SETIAP langkah menunggu izin terpisah)
+1. **Migrasi indeks** `20261225110000_realisasi_bpjs_indeks_nik.sql` di produksi (MCP apply_migration; tabel masih kosong, `create index if not exists`, tanpa risiko). WAJIB sebelum api baru (anti-join daftar 34 dtk tanpa statistik).
+2. **Deploy api** (`supabase functions deploy api ... --use-api`; v167 -> v168). Hanya menambah 6 aksi; aksi lama tidak berubah. Cek log 10 menit sesudahnya.
+3. **Naikkan nomor versi + push** (commit terpisah): skrip 20271238 -> 20271239 di index.html (7 tempat), app-transaksi.js baris 2294, 2 uji yang mengunci nomor (penanda-koordinat-murni, pengingat-koordinat-gmm); CSS 20271075 -> 20271076; `npm run check-css` harus OK; push ke main (fetch + merge-base dulu) membawa B2, B3, B4.
+4. **Deploy Worker** (`npm run deploy`; butuh node_modules junction).
+5. **Uji nyata aman** (oleh user): sub-tab Realisasi BPJS TK -> pilih bulan JANUARI -> Proses dengan invoice 2026 -> LIHAT PRATINJAU SAJA, jangan Simpan (hasil akan berupa banyak TIDAK DIUSULKAN/kecocokan rendah; itu wajar). Simpan sungguhan menunggu invoice Januari 2027. Bila ingin mencoba Simpan/Unduh: simpan lalu Hapus (tabel baru, tidak ada fitur lain yang membacanya).
+6. Pembatalan: frontend = revert commit + deploy ulang Worker; api = deploy ulang v167; migrasi tabel = `drop table public.realisasi_bpjs_baris, public.realisasi_bpjs;` (selama kosong), indeks ikut terhapus.
