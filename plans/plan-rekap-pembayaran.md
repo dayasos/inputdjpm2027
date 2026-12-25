@@ -236,3 +236,18 @@ Pertanyaan user: apakah Realisasi DJPM sudah memakai konsep yang sama? **Belum s
 ### 10.5 Keputusan user 2026-12-25
 **R0-1, R0-2, R0-3 disetujui sesuai usul** ("setuju semua usul R0"): pengenalan lewat setelan rekening kas Dinsos (diisi Admin Utama), disimpan sebagai hasil `RETUR` saat Simpan (migrasi kecil),
 dan status retur per nama (D4) ikut dikerjakan di R0. K1-K8 tab Rekap belum dijawab. Urutan: **R0 (perbaiki Realisasi DJPM) dulu, baru tab Rekap.**
+
+### 10.6 Catatan pengerjaan R0-a (2026-12-26, lokal, belum commit)
+- Migrasi `20261225170000_realisasi_djpm_retur.sql`: tabel `realisasi_rekening_kas` + hasil `RETUR` (3 batasan baris diganti dengan versi lebih longgar). Produksi belum disentuh.
+- `realisasiCocok.ts`: `HASIL_RETUR`, `hitungRetur`, `cocokkanRealisasi(..., rekeningKas)` (kas didahulukan atas data penerima), `ringkasanRealisasi(..., layanan)` (retur ikut total terbaca).
+- `domains/realisasi.ts`: 3 aksi baru `daftar/simpan/hapusRekeningKasRealisasi` (Admin Utama; simpan menolak nomor milik penerima 2027, maks 5; nomor tidak masuk log);
+  `daftar` dan `rekap` memberi `retur {baris, orang, rupiah, bulat}`, `sisaTanpaPenjelasan`, dan D4 `retur {dataRetur, laporan}` pada daftar "diusulkan, belum terealisasi".
+  Penerima realisasi dihitung hanya COCOK + LAYANAN BERBEDA (RETUR tidak ikut).
+- Uji: `server-realisasi.test.mjs` (+13 uji R0), `realisasi-djpm-retur-migrasi-pg.test.mjs` (9 uji baru); mutasi 30 -> 28 tertangkap, 2 setara (nilai kas dari database selalu sudah bersih; layanan berbaris RETUR pasti sudah punya berkas diimpor).
+- Tinjauan mendalam (2026-12-26) menambah dua pengaman: (1) simpan rekening kas juga menolak nomor yang ada di daftar Pembayaran tahun aktif
+  (penerima yang sudah diarsip/diganti rekeningnya masih dikenali dari sana, R11); (2) bila nomor kas ternyata juga tercatat sebagai rekening penerima
+  atau di daftar Pembayaran (data berubah sesudah kas disetel), baris tetap RETUR tetapi keterangannya memuat "PERIKSA". Mutasi tambahan 3/3 tertangkap.
+- URUTAN RILIS: layar/Excel yang tayang sekarang menghitung baris selain TIDAK DITEMUKAN sebagai penerima (baris RETUR akan masuk lembar Bukti Salur
+  tanpa nama, dan total di layar tidak menghitungnya). Baris RETUR HANYA muncul setelah rekening kas disetel, dan rekening kas hanya bisa disetel
+  lewat layar R0-b. Jadi: migrasi + api R0-a aman tayang lebih dulu selama tabel realisasi_rekening_kas kosong; JANGAN menyetel rekening kas
+  (lewat SQL atau cara lain) sebelum R0-b/R0-c tayang.

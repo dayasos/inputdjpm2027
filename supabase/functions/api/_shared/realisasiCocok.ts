@@ -5,8 +5,11 @@
 //  - Pencocokan lewat NOMOR REKENING (14 digit, sama dengan Data Detail 2027). Nominal diambil dari berkas bank, bukan dari tarif (R1);
 //    selisih terhadap tarif layanan hanya DITANDAI (beda_tarif).
 //  - Rekening dikenali & layanannya sama dengan layanan berkas = COCOK; layanannya lain = LAYANAN BERBEDA (tetap dihitung, diberi tanda; R4).
-//  - Rekening tak dikenal = TIDAK DITEMUKAN (R3): bukan penerima, dihitung hanya pada total berkas. Termasuk baris
-//    "DINSOS MEDAN/RETUR n REK" (transfer gagal yang kembali ke kas): TIDAK dikenali dari namanya, polanya tidak tetap.
+//  - Rekening tak dikenal = TIDAK DITEMUKAN (R3): bukan penerima, dihitung hanya pada total berkas.
+//  - R0 (2026-12-25): baris "DINSOS MEDAN/RETUR n REK" = transfer gagal yang kembali ke kas Dinsos; jumlahnya = JUMLAH RETUR layanan itu
+//    (Rp1.600.000 di Bilal Jenazah = 4 penerima x 400.000). Dikenali dari NOMOR REKENING KAS yang diisi Admin Utama (tabel realisasi_rekening_kas),
+//    BUKAN dari namanya (nama tidak tetap; di berkas asli hanya sebagian memuat kata DINSOS/RETUR). Hasilnya RETUR: bukan penerima,
+//    tidak membawa data orang, ikut total berkas; jumlah orang = rupiah / nominal layanan. Rekening kas didahulukan atas data penerima.
 //  - Satu rekening dipakai >1 penerima: bila tepat satu yang layanannya = layanan berkas, itu yang dipilih; selain itu TIDAK DITEMUKAN
 //    (tidak ditebak) dengan keterangan.
 //  - R11: rekening yang tidak dikenali di data penerima SEKARANG (tidak ada, atau dipakai >1 penerima tanpa pemenang) dicari juga di
@@ -21,6 +24,7 @@ import { namaPadaRekening } from "./namaRekening.ts";
 export const HASIL_COCOK = "COCOK";
 export const HASIL_LAYANAN_BERBEDA = "LAYANAN BERBEDA";
 export const HASIL_TIDAK_DITEMUKAN = "TIDAK DITEMUKAN";
+export const HASIL_RETUR = "RETUR";
 
 export const BATAS_BARIS_REALISASI = 5000;
 export const BATAS_JUMLAH_REALISASI = 100_000_000;
@@ -80,6 +84,21 @@ export interface BarisRealisasi {
 export const rapikanLayanan = (v: unknown): string => String(v ?? "").replace(/\s+/g, " ").trim().toUpperCase();
 
 /**
+ * Jumlah orang pada baris retur ke kas Dinsos: tiap baris = jumlah / nominal layanan, dibulatkan ke bawah. `bulat` = SEMUA baris kelipatan utuh nominal
+ * (bila tidak, ada rekening/jumlah yang perlu diperiksa: mis. tarif berbeda atau rekening tidak dikenal ikut tercampur).
+ */
+export function hitungRetur(layanan: string, jumlahPerBaris: number[]): { baris: number; orang: number; rupiah: number; bulat: boolean } {
+  const tarif = nominalDiterimaPerLayanan(rapikanLayanan(layanan));
+  let orang = 0, rupiah = 0, bulat = true;
+  for (const j of jumlahPerBaris) {
+    orang += Math.floor(j / tarif);
+    rupiah += j;
+    if (j % tarif !== 0) bulat = false;
+  }
+  return { baris: jumlahPerBaris.length, orang, rupiah, bulat };
+}
+
+/**
  * Periksa masukan dari browser. Mengembalikan daftar rapi + totalBerkas, atau pesan galat (tidak ada baris yang dibuang diam-diam).
  * Rekening WAJIB teks (angka bisa kehilangan digit/nol di depan); jumlah bilangan bulat 1 s.d. 100 juta.
  */
@@ -122,7 +141,9 @@ const lengkap = (o: { nik: string; nama: string; layanan: string }) =>
  * Cocokkan tiap baris berkas dengan data penerima. `layananBerkas` = layanan yang dipilih admin (sudah divalidasi pemanggil).
  * `usulan` = daftar Pembayaran DJPM bulan itu (boleh kosong), dipakai hanya bila data penerima sekarang tidak mengenali rekeningnya (R11).
  */
-export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealisasi[], layananBerkas: string, usulan: CalonUsulan[] = []): BarisRealisasi[] {
+export function cocokkanRealisasi(
+  daftar: MasukanRealisasi[], calon: CalonRealisasi[], layananBerkas: string, usulan: CalonUsulan[] = [], rekeningKas: string[] = [],
+): BarisRealisasi[] {
   const layanan = rapikanLayanan(layananBerkas);
   const tarif = nominalDiterimaPerLayanan(layanan);
   const kelompok = <T>(isi: T[], rek: (x: T) => string) => {
@@ -137,6 +158,7 @@ export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealis
   };
   const perRekening = kelompok(calon, (c) => c.nomorRekening);
   const perRekeningUsulan = kelompok(usulan, (u) => u.nomorRekening);
+  const kas = new Set(rekeningKas.map((r) => rapikanRekening(r)).filter((r) => r !== ""));
   const hitung = new Map<string, number>();
   for (const d of daftar) hitung.set(d.rekening, (hitung.get(d.rekening) || 0) + 1);
 
@@ -150,6 +172,19 @@ export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealis
       bedaTarif: d.jumlah !== tarif,
     };
     const namaBank = rapikanNama(d.nama);
+
+    // 0. Rekening kas Dinsos (retur): didahulukan atas data penerima; bukan penerima, tanpa data orang.
+    if (kas.has(d.rekening)) {
+      const r = hitungRetur(layanan, [d.jumlah]);
+      // Nomor kas yang (sesudah disetel) ternyata juga tercatat sebagai rekening penerima / di daftar Pembayaran = data yang perlu diperiksa.
+      const jugaPenerima = (perRekening.get(d.rekening) || []).length > 0 || (perRekeningUsulan.get(d.rekening) || []).length > 0;
+      const ket = r.bulat ? `retur ke kas Dinsos: ${r.orang} orang` : "retur ke kas Dinsos, jumlah bukan kelipatan nominal layanan";
+      return {
+        ...dasar, bedaTarif: !r.bulat, hasil: HASIL_RETUR, dataDetailId: null, penerimaId: null, nik: "", nama: "", layananPenerima: "",
+        kecamatan: "", kelurahan: "", namaBerbeda: false, dariUsulan: false,
+        keterangan: jugaPenerima ? ket + "; PERIKSA: nomor ini juga tercatat sebagai rekening penerima" : ket,
+      };
+    }
 
     // 1. Data penerima SEKARANG.
     const pemilik = perRekening.get(d.rekening) || [];
@@ -208,8 +243,11 @@ export function cocokkanRealisasi(daftar: MasukanRealisasi[], calon: CalonRealis
   });
 }
 
-/** Ringkasan untuk pratinjau/daftar. Orang & rupiah penerima = COCOK + LAYANAN BERBEDA; TIDAK DITEMUKAN hanya ikut total terbaca (R3, R4). */
-export function ringkasanRealisasi(baris: BarisRealisasi[], totalBerkas: number | null) {
+/**
+ * Ringkasan untuk pratinjau/daftar. Orang & rupiah penerima = COCOK + LAYANAN BERBEDA; TIDAK DITEMUKAN dan RETUR hanya ikut total terbaca (R3, R4, R0).
+ * `layanan` (opsional) dipakai menghitung jumlah orang retur; tanpa itu orang retur 0.
+ */
+export function ringkasanRealisasi(baris: BarisRealisasi[], totalBerkas: number | null, layanan = "") {
   const per = (h: string) => {
     const b = baris.filter((x) => x.hasil === h);
     return { orang: b.length, rupiah: b.reduce((s, x) => s + x.jumlah, 0) };
@@ -217,12 +255,15 @@ export function ringkasanRealisasi(baris: BarisRealisasi[], totalBerkas: number 
   const cocok = per(HASIL_COCOK);
   const berbeda = per(HASIL_LAYANAN_BERBEDA);
   const tidak = per(HASIL_TIDAK_DITEMUKAN);
-  const totalTerbaca = cocok.rupiah + berbeda.rupiah + tidak.rupiah;
+  const returBaris = baris.filter((x) => x.hasil === HASIL_RETUR);
+  const retur = layanan ? hitungRetur(layanan, returBaris.map((x) => x.jumlah)) : { baris: returBaris.length, orang: 0, rupiah: returBaris.reduce((s, x) => s + x.jumlah, 0), bulat: true };
+  const totalTerbaca = cocok.rupiah + berbeda.rupiah + tidak.rupiah + retur.rupiah;
   return {
     jumlahBaris: baris.length,
     cocok,
     layananBerbeda: berbeda,
     tidakDitemukan: tidak,
+    retur,
     penerima: { orang: cocok.orang + berbeda.orang, rupiah: cocok.rupiah + berbeda.rupiah },
     totalTerbaca,
     totalBerkas,
