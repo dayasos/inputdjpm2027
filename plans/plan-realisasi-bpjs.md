@@ -539,3 +539,15 @@ Tidak ada perbaikan data (12.3).
   4. Respons pratinjau/konfirmasi tidak lagi memuat id internal kepala.
   Uji Realisasi BPJS menjadi 94 (1 dilewati = berkas asli opsional); **mutasi: 61 dijalankan (3 pola usang diganti), 59 tertangkap, 2 lolos = mutan SETARA** (saringan NIK 2026 untuk baris yang dikenali lewat id; saringan tahun pada pencarian id --
   id data_detail unik lintas tahun) yang tidak mengubah perilaku. tsc strict bersih. Suite 1.369 (2 gagal lama tanggal). Berkas asli tetap 10.102 baris / Rp169.713.600 (786 ms).
+
+- **B3 (layar) selesai LOKAL, belum commit** (2026-12-25): `public/js/app-realisasi-bpjs.js` (baru), `app-realisasi.js` (pemuat `bukaBpjs`: SheetJS -> pembaca -> layar,
+  hanya saat sub-tab dibuka; Admin Utama saja), `public/css/tailwind.css` dibangun ulang (kelas cyan), uji layar `scripts/uji/layar/realisasi-bpjs.mjs` (Chrome,
+  server tiruan memakai aturan pencocokan ASLI, berkas .xls/.xlsx sungguhan dari SheetJS; 60+ pemeriksaan lulus; mutasi: 11 dari 13 tertangkap, 2 setara).
+  Belum dikerjakan (sengaja): tombol Unduh Excel (B4) dan kenaikan `?v=` skrip/CSS (B6; `npm run check-css` akan menegur bila lupa). `index.html` tidak berubah.
+  Catatan: Lihat mengambil semua halaman server (5.000 baris) berurutan lalu menyaring/mencari di browser; tampilan 500 baris per halaman.
+- **Tinjauan mendalam B3** (2026-12-25, lokal): (1) Lihat semula memakai nomor permintaan yang sama dengan Proses -> membuka Lihat MEMBUANG pratinjau
+  yang sedang tampil; kini Lihat punya nomor sendiri (`urutanLihat`), pratinjau tetap; Simpan/Hapus hanya mengosongkan Lihat bila bulannya sama.
+  (2) Lihat menolak isi campuran bila bulan itu diganti admin lain di sela halaman server (cek `dibuatAt` tiap halaman). (3) Pemindai Tailwind ikut
+  membaca `vendor/xlsx.full.min.js` (masuk di B2) sehingga kata acak SheetJS jadi aturan CSS sampah -> dikecualikan di `tailwind.input.css`; CSS kini
+  hanya bertambah 6 aturan cyan. (4) Subjudul halaman Realisasi kini menyebut invoice BPJS TK. (5) Uji layar DJPM lama disesuaikan (sub-tab BPJS tidak
+  lagi "menyusul"). Uji layar BPJS + DJPM lulus; mutasi layar 14/16 tertangkap (2 setara); suite unit 1369 (2 gagal lama yang bergantung tanggal).

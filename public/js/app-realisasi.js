@@ -3,7 +3,8 @@
 // Dimuat malas untuk Admin Utama lewat SKRIP_PER_PERAN di app-pesan-periode.js. Bilah tab dibangun di sini supaya index.html tidak bertambah baris.
 // Anak panel #panel-tools yang sudah ada DIPINDAHKAN (bukan disalin) ke wadah tab Pembayaran: id `tools-*`, onclick, dan referensi elemen di
 // app-transaksi.js tetap berlaku, dan pembaruan realtime bagian Pembayaran (app-admin.js) tetap bekerja. app-transaksi.js / app-core.js tidak diubah.
-// Isi tab Realisasi DJPM ada di app-realisasi-djpm.js (dimuat saat sub-tabnya dibuka).
+// Isi tab Realisasi DJPM ada di app-realisasi-djpm.js, Realisasi BPJS TK di app-realisasi-bpjs.js (masing-masing dimuat saat sub-tabnya dibuka;
+// BPJS TK juga memuat pustaka SheetJS vendor/xlsx.full.min.js dan realisasi-bpjs-baca-berkas.js lebih dulu).
 (function () {
   'use strict';
 
@@ -19,13 +20,14 @@
   };
   var SUBJUDUL = {
     pembayaran: 'Khusus Admin Utama. Buat & unduh data pembayaran per bulan, kelola pejabat penandatangan.',
-    realisasi: 'Khusus Admin Utama. Impor bukti salur dari bank dan bandingkan dengan data yang diusulkan.'
+    realisasi: 'Khusus Admin Utama. Impor bukti salur dari bank atau invoice BPJS TK, lalu bandingkan dengan data yang diusulkan.'
   };
 
   var panel = null;
   var tabAktif = 'pembayaran';
   var subAktif = 'djpm';
   var memuatDjpm = false;
+  var memuatBpjs = false;
   var subjudul = null;
   var adaPanelRealisasi = false;
 
@@ -83,6 +85,25 @@
     if (window.djpmRealisasiBaca) pembaca(); else muatSkrip('/js/realisasi-baca-berkas.js', pembaca, gagal);
   }
 
+  function bukaBpjs() {
+    var wadah = el('realisasi-isi-bpjs');
+    if (!wadah) return;
+    if (window.djpmRealisasiBpjs) { window.djpmRealisasiBpjs.buka(wadah); return; }
+    if (memuatBpjs) return;
+    memuatBpjs = true;
+    wadah.textContent = 'Memuat...';
+    var selesai = function () {
+      memuatBpjs = false;
+      wadah.textContent = '';
+      if (window.djpmRealisasiBpjs && peranUtama() && panelTerbuka() && tabAktif === 'realisasi' && subAktif === 'bpjs') window.djpmRealisasiBpjs.buka(wadah);
+    };
+    var gagal = function () { memuatBpjs = false; wadah.textContent = 'Gagal memuat halaman Realisasi BPJS TK. Periksa koneksi, lalu klik tombol Realisasi BPJS TK lagi.'; };
+    // Urutan: pustaka SheetJS (membaca .xls/.xlsx) -> pembaca invoice -> layar.
+    var layar = function () { muatSkrip('/js/app-realisasi-bpjs.js', selesai, gagal); };
+    var pembaca = function () { if (window.djpmRealisasiBpjsBaca) layar(); else muatSkrip('/js/realisasi-bpjs-baca-berkas.js', layar, gagal); };
+    if (window.XLSX) pembaca(); else muatSkrip('/js/vendor/xlsx.full.min.js', pembaca, gagal);
+  }
+
   function pilihSub(kunci, tanpaBuka) {
     subAktif = kunci;
     SUB.forEach(function (s) {
@@ -93,6 +114,7 @@
       if (tombol) warnai(tombol, s[2], aktif);
     });
     if (kunci === 'djpm' && !tanpaBuka) bukaDjpm();
+    if (kunci === 'bpjs' && !tanpaBuka) bukaBpjs();
   }
 
   function pilihTab(kunci) {
@@ -138,9 +160,8 @@
     djpm.appendChild(isiDjpm);
     var bpjs = buat('div', 'hidden');
     bpjs.id = 'realisasi-halaman-bpjs';
-    var isiBpjs = buat('div', 'bg-cyan-50 border border-cyan-200 rounded-xl p-4 text-sm text-cyan-900');
+    var isiBpjs = buat('div', 'text-sm text-slate-600');
     isiBpjs.id = 'realisasi-isi-bpjs';
-    isiBpjs.textContent = 'Realisasi BPJS TK menyusul setelah Realisasi DJPM digunakan. Isinya: impor invoice dari kantor BPJS TK, lalu membandingkannya dengan data yang kita kirim.';
     bpjs.appendChild(isiBpjs);
     realisasi.appendChild(djpm);
     realisasi.appendChild(bpjs);
@@ -160,6 +181,7 @@
   /** Keluar/ganti akun: isi Realisasi (data bank) dikosongkan dan tampilan kembali ke tab Pembayaran. */
   function kosongkan() {
     if (window.djpmRealisasiDjpm && typeof window.djpmRealisasiDjpm.kosongkan === 'function') window.djpmRealisasiDjpm.kosongkan();
+    if (window.djpmRealisasiBpjs && typeof window.djpmRealisasiBpjs.kosongkan === 'function') window.djpmRealisasiBpjs.kosongkan();
     tabAktif = 'pembayaran';
     subAktif = 'djpm';
     if (adaPanelRealisasi) { pilihSub('djpm', true); pilihTab('pembayaran'); }
@@ -174,6 +196,7 @@
     new MutationObserver(function () {
       var terbuka = panelTerbuka();
       if (terbuka && !terbukaSebelumnya && peranUtama() && tabAktif === 'realisasi' && subAktif === 'djpm') bukaDjpm();
+      if (terbuka && !terbukaSebelumnya && peranUtama() && tabAktif === 'realisasi' && subAktif === 'bpjs') bukaBpjs();
       terbukaSebelumnya = terbuka;
     }).observe(panel, { attributes: true, attributeFilter: ['class'] });
     var sidikTerakhir = sidikAkun();

@@ -196,8 +196,9 @@ try {
   await foto("djpm_realisasi_kosong.png");
 
   await klik("#realisasi-sub-bpjs");
+  await tungguSampai("!!document.getElementById('bpjs-proses')", "layar Realisasi BPJS TK dimuat");
   await tidur(500); // warna tombol bertransisi
-  cek("Sub-tab Realisasi BPJS TK: pesan menyusul, halaman DJPM tersembunyi, warna cyan aktif", await tampil("realisasi-isi-bpjs") && !(await tampil("realisasi-isi-djpm")) && /menyusul/.test(await teks("#realisasi-isi-bpjs")) && biruMuda(await warna("realisasi-sub-bpjs")));
+  cek("Sub-tab Realisasi BPJS TK: layarnya dimuat (rincian diuji di realisasi-bpjs.mjs), halaman DJPM tersembunyi, warna cyan aktif", await tampil("bpjs-proses") && !(await tampil("realisasi-isi-djpm")) && biruMuda(await warna("realisasi-sub-bpjs")));
   await klik("#realisasi-sub-djpm");
   cek("  kembali ke Realisasi DJPM: layar tetap utuh", await tampil("realisasi-proses"));
 
@@ -381,7 +382,7 @@ try {
   for (const p of ["KECAMATAN", "GURU MAGHRIB MENGAJI", "MUI", "VERIFIKATOR"]) {
     semuaAksi.length = 0;
     await masuk(p);
-    cek(`Peran ${p}: modul Realisasi TIDAK dimuat (tanpa bilah tab, tanpa modul, tanpa permintaan Realisasi)`, await js("!document.getElementById('tools-tab-nav') && !window.djpmRealisasiDjpm && !window.djpmRealisasiBaca") && semuaAksi.every((a) => !/Realisasi/.test(a)), JSON.stringify(semuaAksi));
+    cek(`Peran ${p}: modul Realisasi TIDAK dimuat (tanpa bilah tab, tanpa modul, tanpa permintaan Realisasi)`, await js("!document.getElementById('tools-tab-nav') && !window.djpmRealisasiDjpm && !window.djpmRealisasiBaca && !window.djpmRealisasiBpjs && !window.XLSX") && semuaAksi.every((a) => !/Realisasi/.test(a)), JSON.stringify(semuaAksi));
   }
 
   cek("Tidak ada galat JavaScript", galatJs.length === 0, JSON.stringify(galatJs));
