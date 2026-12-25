@@ -1,6 +1,6 @@
 # Rencana: Realisasi BPJS TK (Bagian B) — import invoice BPJS Ketenagakerjaan
 
-Tanggal: 2026-12-25. Status: **BR1-BR14 DISETUJUI; P1-P6 + P5a DIJAWAB (2026-12-25). P6a = B (status pada awal bulan invoice). **Tahap B0 selesai LOKAL (belum commit/produksi).**
+Tanggal: 2026-12-25. Status: **BR1-BR14 DISETUJUI; P1-P6a DIJAWAB (2026-12-25). Tahap B0 TAYANG (b12cdb5, api v167). Tahap B1 (migrasi) SELESAI LOKAL, belum commit/produksi.**
 
 Lanjutan `plans/plan-realisasi.md` (Bagian A = Realisasi DJPM, sudah tayang 2026-12-24). Tempatnya: menu **Pembayaran** > tab
 **Realisasi** > sub-tab **Realisasi BPJS TK** (cyan, R9), yang sekarang masih berisi tulisan "menyusul".
@@ -280,15 +280,17 @@ Per layanan (urut abjad; **TOTAL DIBAYAR**; di bawahnya baris terpisah **TIDAK D
 ## 6. Rancangan teknis
 
 ### 6.1 Migrasi `realisasi_bpjs` (hanya menambah 2 tabel; aman & idempoten; satu transaksi)
+Berkas: `supabase/migrations/20261225100000_realisasi_bpjs.sql` (dibuat dan diuji di Tahap B1; **belum diterapkan di produksi**).
 ```
 realisasi_bpjs (kepala; satu per tahun+bulan)
   id bigint identity pk, tahun int not null default 2027, bulan text not null check (12 bulan),
-  nama_berkas text not null default '' (gabungan nama berkas, maks. 500), nomor_wadah text not null default '',
+  nama_berkas text not null default '' (gabungan nama berkas, maks. 500 dijaga server), nomor_wadah text not null default '',
   jumlah_baris int not null check (> 0), total_iuran bigint not null check (> 0),   -- total invoice (semua baris)
-  total_dibayar bigint not null check (total_dibayar >= 0 and total_dibayar <= total_iuran),   -- hanya baris dibayar (P3, P6)
+  total_dibayar bigint not null,   -- hanya baris dibayar (P3, P6)
   dibuat_oleh_akun_id uuid references akun(id) on delete set null, dibuat_oleh text not null default '',
   dibuat_at timestamptz not null default now(),
-  unique (tahun, bulan)
+  unique (tahun, bulan),
+  constraint realisasi_bpjs_total_dibayar_wajar check (total_dibayar >= 0 and total_dibayar <= total_iuran)
 
 realisasi_bpjs_baris
   id bigint identity pk, realisasi_id bigint not null references realisasi_bpjs(id) on delete cascade,
@@ -298,10 +300,10 @@ realisasi_bpjs_baris
   kode_pekerjaan text not null default '', paket text not null default '', bulan_program int not null default 1 check (> 0),
   iuran_jht int not null default 0 check (>= 0), iuran_jkk int not null check (>= 0), iuran_jkm int not null check (>= 0),
   total_iuran int not null check (> 0), catatan_bpjs text not null default '',
-  -- hasil pencocokan + salinan data saat disimpan
+  -- hasil pencocokan + keputusan bayar + salinan data saat disimpan
   hasil text not null check (hasil in ('DIUSULKAN', 'TIDAK DIUSULKAN', 'TIDAK ADA DI 2027')),
-  dibayar boolean not null,   -- P3 + P6: hanya DIUSULKAN/TIDAK DIUSULKAN yang status data 2027-nya AKTIF
-  tgl_status date,            -- untuk keterangan status bukan AKTIF (P6)
+  dibayar boolean not null,   -- P3 + P6 + P6a: diputuskan SERVER
+  tgl_status date,            -- tanggal kejadian status bukan AKTIF (keterangan; P6, P6a)
   data_detail_id bigint, nama text not null default '', layanan text not null default '', kecamatan text not null default '',
   kelurahan text not null default '', umur int, status_data text not null default '',
   ganda_di_berkas boolean not null default false, nama_berbeda boolean not null default false,
@@ -309,18 +311,25 @@ realisasi_bpjs_baris
   unique (realisasi_id, urutan),
   constraint realisasi_bpjs_baris_total_sama check (total_iuran = iuran_jht + iuran_jkk + iuran_jkm),
   constraint realisasi_bpjs_baris_tak_ada_kosong check (hasil <> 'TIDAK ADA DI 2027' or (data_detail_id is null and nama = ''
-    and layanan = '' and kecamatan = '' and kelurahan = '' and umur is null and status_data = '' and not nama_berbeda)),
-  constraint realisasi_bpjs_baris_dikenali_lengkap check (hasil = 'TIDAK ADA DI 2027' or (nama <> '' and layanan <> '')),
-  constraint realisasi_bpjs_baris_2026 check (not ada_di_2026 or hasil = 'TIDAK ADA DI 2027'),
-  constraint realisasi_bpjs_baris_dibayar check (not dibayar or (hasil <> 'TIDAK ADA DI 2027' and status_data <> ''))
+    and layanan = '' and kecamatan = '' and kelurahan = '' and umur is null and status_data = '' and tgl_status is null and not nama_berbeda)),
+  constraint realisasi_bpjs_baris_dikenali_lengkap check (hasil = 'TIDAK ADA DI 2027'
+    or (data_detail_id is not null and nama <> '' and layanan <> '' and status_data <> '')),
+  constraint realisasi_bpjs_baris_tak_ada_tidak_dibayar check (hasil <> 'TIDAK ADA DI 2027' or not dibayar),
+  constraint realisasi_bpjs_baris_2026 check (not ada_di_2026 or hasil = 'TIDAK ADA DI 2027')
 RLS aktif tanpa policy; revoke all from anon, authenticated (pola tabel realisasi_djpm).
 Pembatalan (selama kosong): drop table public.realisasi_bpjs_baris, public.realisasi_bpjs;
 ```
-- total_dibayar dihitung server = jumlah Total Iuran baris `dibayar`; diuji sama dengan isi baris.
+- Penegasan saat B1 (bukan aturan baru): (1) baris dikenali **wajib** `data_detail_id` dan `status_data` (bagian 4.3: data yang tidak ada di 2027 =
+  TIDAK ADA DI 2027); (2) baris TIDAK ADA DI 2027 juga tidak boleh membawa `tgl_status`; (3) batasan "dibayar" versi awal
+  (`not dibayar or (hasil <> 'TIDAK ADA DI 2027' and status_data <> '')`) dipecah jadi dua batasan yang setara: `tak_ada_tidak_dibayar` +
+  `dikenali_lengkap`.
+- `total_dibayar` dihitung server = jumlah Total Iuran baris `dibayar`; kesamaannya dengan isi baris dijaga server dan diuji (database
+  hanya menjaga 0 ≤ total_dibayar ≤ total_iuran).
 - Tanpa foreign key ke data_detail (dipartisi per tahun, baris bisa diganti; pola realisasi_djpm).
 - Tanpa indeks NIK dulu (rekap memakai Map di server); ditambah nanti bila Lapor Kematian/Rekap memerlukannya.
-- **Volume**: ±11 ribu baris/bulan × ±300 byte (termasuk indeks unik) ≈ 3-4 MB/bulan, ±40-45 MB/tahun. Database sekarang 169 MB dari
-  500 MB paket gratis (`pembayaran_baris` 24 ribu baris = 12 MB). Aman, tetapi dicatat untuk pemantauan kuota.
+- **Volume**: ±11 ribu baris/bulan; uji B1 mengukur 11.400 baris dengan semua kolom terisi < 6 MB (tabel + indeks), jadi ±40-70 MB/tahun
+  dalam skenario terburuk. Database sekarang 169 MB dari 500 MB paket gratis (`pembayaran_baris` 24 ribu baris = 12 MB). Aman, tetapi
+  dicatat untuk pemantauan kuota.
 - Migrasi diterapkan SEBELUM Edge Function baru (urutan rilis seperti Bagian A).
 
 ### 6.2 Modul murni `_shared/realisasiBpjsCocok.ts` (bisa diuji tanpa database)
@@ -490,3 +499,5 @@ Tidak ada perbaikan data (12.3).
   nilai jkm/jkk hanya `pembayaran.ts` (simpan) dan dua penyusun Excel (meneruskan nilai tersimpan); produksi tanpa batasan/trigger/view/
   fungsi pada jkm/jkk. Ditambah uji kolom Excel (mutasi: kolom ditukar di penyusun browser dan data uji nilai lama -> tertangkap). Suite
   1275 (1271 lulus, 2 gagal lama tanggal, 2 dilewati). Nomor wadah BPJS disamarkan di rencana (tidak masuk repo).
+- 2026-12-25: **Tahap B1 SELESAI LOKAL (belum commit/produksi)**: `supabase/migrations/20261225100000_realisasi_bpjs.sql` (2 tabel, 6 batasan bernama, RLS, hak dicabut, idempoten, petunjuk pembatalan) + `scripts/uji/realisasi-bpjs-migrasi-pg.test.mjs` (24 uji PGlite: struktur, kunci unik, batasan tiap kolom, TIDAK ADA DI 2027 kosong & tak dibayar, dikenali lengkap, P6/P6a, usia >= 65 tak dipersoalkan, cascade, ganti atomik, akun dihapus, FK, indeks, volume 11.400 baris < 6 MB, hak & RLS, idempoten, hanya menambah (realisasi_djpm utuh), tanpa bentrok nama & berurutan, pembatalan, SINKRON dengan plan 6.1). Mutasi: 41 kerusakan unik pada migrasi, semua tertangkap (3 yang semula lolos ternyata kelemahan uji: bulan DESEMBER tak diuji positif, iuran negatif tertutup oleh batasan total, pola mutasi salah; uji diperkuat). Plan 6.1 disesuaikan dengan migrasi final (3 penegasan). Produksi (SELECT saja): tak ada objek realisasi_bpjs*, tabel akun ada, migrasi terakhir lapor_retur_nama_rekening (20261224152530). Suite 1299 (1295 lulus, 2 gagal lama tanggal, 2 dilewati). Berikutnya (izin terpisah per langkah): commit lokal B1 -> terapkan migrasi di produksi (tabel kosong, tanpa dampak ke pengguna) -> push. Lalu B2 (SheetJS + pembaca + modul cocok + server).
+- 2026-12-25 (tinjauan ulang B1, SELECT produksi): **catatan wajib untuk B2** -- `data_detail.tgl_status` bertipe **timestamptz** dan TERISI di semua 13.044 baris 2027 (untuk yang AKTIF isinya waktu dibuat/diaktifkan, bukan tanggal kejadian); Lapor Kematian mengisinya dengan tanggal kejadian pukul 00.00 **WIB** (= 17.00 UTC hari sebelumnya). Maka server B2 WAJIB: (1) menilai P6a hanya untuk status NONAKTIF (status mengandung "AKTIF" tanpa "TIDAK" = dibayar, tgl_status diabaikan); (2) mengubah tgl_status ke tanggal dengan `(tgl_status at time zone 'Asia/Jakarta')::date` sebelum dibandingkan dengan tanggal 1 bulan invoice dan sebelum disimpan ke kolom `date` baris; (3) diuji dengan kasus tepi 00.00 WIB tanggal 1 (harus dihitung tanggal 1, bukan 31 bulan sebelumnya). Kolom `realisasi_bpjs_baris.tgl_status date` sudah tepat; migrasi tidak perlu diubah. Semua 13.044 baris 2027 punya nama, layanan, status, dan NIK 16 digit (batasan "dikenali lengkap" aman untuk data nyata).
