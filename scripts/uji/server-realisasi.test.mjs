@@ -167,7 +167,7 @@ async function buatUsulan(pg, bulan, orang) {
   for (const [n, layanan] of orang) {
     await pg.query(
       `insert into pembayaran_baris (batch_id, tahun, nama, nik, layanan, layanan_kode, nomor_rekening, kecamatan, kelurahan, umur, jumlah_kotor, jkm, jkk, jumlah_potongan, jumlah_diterima)
-       values ($1, 2027, $2, $3, $4, 'X', '1', 'KEC', 'KEL', 40, 416800, 10000, 6800, 16800, 400000)`,
+       values ($1, 2027, $2, $3, $4, 'X', '1', 'KEC', 'KEL', 40, 416800, 6800, 10000, 16800, 400000)`,
       [b.rows[0].id, "NAMA " + n, nik(n), layanan],
     );
   }
@@ -179,7 +179,7 @@ async function buatUsulanRek(pg, bulan, jenis, orang) {
   for (const [n, nama, layanan, rek] of orang) {
     await pg.query(
       `insert into pembayaran_baris (batch_id, tahun, nama, nik, layanan, layanan_kode, nomor_rekening, kecamatan, kelurahan, umur, jumlah_kotor, jkm, jkk, jumlah_potongan, jumlah_diterima)
-       values ($1, 2027, $2, $3, $4, 'X', $5, 'KEC USUL', 'KEL USUL', 40, 416800, 10000, 6800, 16800, 400000)`,
+       values ($1, 2027, $2, $3, $4, 'X', $5, 'KEC USUL', 'KEL USUL', 40, 416800, 6800, 10000, 16800, 400000)`,
       [b.rows[0].id, nama, n, layanan, rek],
     );
   }

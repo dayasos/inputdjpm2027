@@ -71,7 +71,7 @@ const B = globalThis.DJPMPembayaranExcel;
 // ---- data karangan ----
 const R = (nama, nik, layanan, kode, umur, ekstra = {}) => {
   const kotor = layanan === "BILAL JENAZAH" ? (umur < 65 ? 416800 : 400000) : layanan === "GURU MAGHRIB MENGAJI" ? (umur < 65 ? 616800 : 600000) : (umur < 65 ? 316800 : 300000);
-  const jkm = umur < 65 ? 10000 : 0, jkk = umur < 65 ? 6800 : 0;
+  const jkm = umur < 65 ? 6800 : 0, jkk = umur < 65 ? 10000 : 0;   // JKM 6.800 + JKK 10.000 (invoice BPJS TK; Tahap B0)
   return { nama, nik, layanan, layanan_kode: kode, nomor_rekening: "1250" + nik.slice(-6), kecamatan: "MEDAN KOTA", kelurahan: "PASAR BARU", umur,
     jumlah_kotor: kotor, jkm, jkk, jumlah_potongan: jkm + jkk, jumlah_diterima: kotor - jkm - jkk, ...ekstra };
 };
@@ -303,4 +303,22 @@ test("Kong Hu Chu: tak ada di REKAP saat kosong, muncul bila ada datanya (server
   const { mod } = await muatServer((teks) => (/from sk_layanan/.test(teks) ? [{ layanan_kode: "GSK", jumlah_sk: null }, { layanan_kode: "GSH", jumlah_sk: 3 }, { layanan_kode: "GSM", jumlah_sk: 5 }] : []));
   const sk = await mod.ambilSkLayanan("T-UTAMA");
   assert.deepEqual(sk.daftar.map((r) => r.layananKode), ["GSH", "GSM"]);
+});
+
+test("Tahap B0: lembar layanan menaruh JKM 6.800 di kolom JKM dan JKK 10.000 di kolom JKK (usia < 65); usia >= 65 nol", async () => {
+  const { mod, tiruan } = await muatServer(db({ jenis: "DJPM", nomorSk: "400.4/123", tanggalSk: "2026-12-05" }));
+  const res = await B.kumpulkanHalaman((h) => mod.ambilDataExcelBatch("T-UTAMA", 7, h).then((r) => JSON.parse(JSON.stringify(r))));
+  assert.equal(res.sukses, true, res.pesan);
+  const log = JSON.parse(new TextDecoder().decode(await B.susunWorkbook(tiruan, res).xlsx.writeBuffer()));
+  // Semua baris yang ditulis ke lembar BILAL (lembar per layanan), urut seperti di berkas.
+  const baris = log.filter((x) => x[0] === "baris" && x[1] === "BILAL").flatMap((x) => x[2]);
+  const judul = baris.find((r) => Array.isArray(r) && r.includes("JKM") && r.includes("JKK"));
+  assert.ok(judul, "baris judul kolom lembar BILAL ditemukan");
+  const [iJkm, iJkk, iJml, iNik] = ["JKM", "JKK", "JLH JKK + JKM", "NIK"].map((k) => judul.indexOf(k));
+  const muda = baris.find((r) => r[iNik] === "1271000000000001");   // umur 40
+  const tua = baris.find((r) => r[iNik] === "1271000000000002");    // umur 65
+  assert.deepEqual([muda[iJkm], muda[iJkk], muda[iJml]], [6800, 10000, 16800], "usia < 65");
+  assert.deepEqual([tua[iJkm], tua[iJkk], tua[iJml]], [0, 0, 0], "usia >= 65");
+  const total = baris.find((r) => r[0] === "JUMLAH TOTAL");
+  assert.deepEqual([total[iJkm], total[iJkk], total[iJml]], [6800, 10000, 16800], "JUMLAH TOTAL lembar BILAL (1 orang < 65)");
 });

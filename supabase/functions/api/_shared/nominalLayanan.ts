@@ -9,8 +9,10 @@ export function hitungKompensasi(layananUpper: string, umur: number): { kotor: n
   else if (layananUpper === "PENGGALI KUBUR") kotor = umur < 65 ? 366800 : 350000;
   else kotor = umur < 65 ? 316800 : 300000;
 
-  const jkm = umur < 65 ? 10000 : 0;
-  const jkk = umur < 65 ? 6800 : 0;
+  // Iuran BPJS Ketenagakerjaan (peserta Bukan Penerima Upah): JKK = 1% x upah 1.000.000 = 10.000; JKM = 6.800 tetap. Sama dengan invoice
+  // BPJS TK (Iuran JKK 10.000, Iuran JKM 6.800). Sebelum 2026-12-25 nilainya TERTUKAR (warisan Kode.gs lama); jumlahnya tetap 16.800.
+  const jkm = umur < 65 ? 6800 : 0;
+  const jkk = umur < 65 ? 10000 : 0;
   return { kotor, jkm, jkk, diterima: kotor - (jkm + jkk) };
 }
 

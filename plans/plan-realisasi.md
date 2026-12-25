@@ -69,11 +69,11 @@ Dari 2 tangkapan layar (Bilal Jenazah, Oktober 2026, ±2.747 baris):
 | 1 | "Halaman 1" |
 | 2 | "BANK SUMUT 100 - ..." ; "Detail Infor..." ; "RepId Tanggal" ; ": rpt-UM020600 : 11/23/26 12:00 AM Hal 1 dari 98" |
 | 3 | Judul: No \| NIP \| No Rekening \| Nama Penerima Gaji \| Kode Instansi \| Kode Bendahara \| Total Potongan \| (kosong) \| Total Gaji |
-| data | A No (RUSAK: 263, 263, 26, ...) \| B NIP (= rekening) \| C No Rekening \| D Nama \| E 00009683 \| F 0000009683 \| G 400,000.00 \| H 0.00 \| I 400,000.00 |
+| data | A No (RUSAK: 263, 263, 26, ...) \| B NIP (= rekening) \| C No Rekening \| D Nama \| E <kode instansi> \| F <kode bendahara> \| G 400,000.00 \| H 0.00 \| I 400,000.00 |
 | antar halaman | "Halaman 9" (kolom A, sisa kosong) |
 | akhir | baris total (mis. 1,058,000,000 di kolom F/G, 0.00 dan 1,0... di H/I), lalu "Printed By b1398" |
 
-Contoh baris bukan penerima: "DINSOS MEDAN/RETUR 4 REK", rekening 10001020227884, Rp1.600.000 (4 transfer gagal × 400.000 kembali ke
+Contoh baris bukan penerima: "DINSOS MEDAN/RETUR 4 REK", rekening <rekening kas Dinsos, 14 digit>, Rp1.600.000 (4 transfer gagal × 400.000 kembali ke
 kas). Tidak selalu ada, polanya tidak tetap, jadi **tidak dikenali dari nama**: jatuh ke kelompok TIDAK DITEMUKAN (R3).
 
 ### 3.1 Aturan pembaca berkas (di browser)
@@ -134,7 +134,11 @@ cair | Diunggah (siapa, kapan) | Aksi: Lihat, Unduh Excel, Hapus (R7). Layanan y
 - NIK/rekening sebagai teks; teks yang mirip rumus tetap teks.
 
 ### 4.3 Realisasi BPJS TK (Bagian B, sesudah Realisasi DJPM tayang)
-Alur: daftar Pembayaran jenis BPJS (usulan, penerima < 65 tahun, Rp16.800/orang = JKM 10.000 + JKK 6.800) dikirim ke BPJS TK ->
+> **2026-12-25: rencana rinci Bagian B dipindah ke `plans/plan-realisasi-bpjs.md`** (sesudah contoh invoice asli diperiksa). Isi bagian
+> ini hanya riwayat kerangka awal; B1-B6 di bawah sudah terjawab di rencana baru (bagian 3), dan catatan 2.2 di atas ("BPJS TK Bayar"
+> buatan Generator) DIKOREKSI user: sheet itu hasil import invoice dengan aplikasi buatan user sendiri.
+
+Alur: daftar Pembayaran jenis BPJS (usulan, penerima < 65 tahun, Rp16.800/orang = JKM 10.000 + JKK 6.800 [KOREKSI 2026-12-25: tertukar; yang benar JKK 10.000 + JKM 6.800, lihat plan-realisasi-bpjs.md bagian 12]) dikirim ke BPJS TK ->
 BPJS TK mengirim **invoice Excel** -> Admin mengimport -> aplikasi membandingkan invoice dengan usulan.
 - Kerangka yang SUDAH bisa direncanakan: import per bulan (bukan per layanan, kecuali berkasnya memang per layanan); pencocokan peserta
   ke usulan (NIK bila ada; bila tidak ada, kartu/nama + tanggal lahir); hasil: ADA DI USULAN & INVOICE / DIUSULKAN TIDAK DITAGIH /

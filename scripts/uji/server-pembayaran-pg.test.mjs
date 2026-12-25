@@ -85,7 +85,7 @@ function harapan(jenis, data = DATA) {
       : layanan === "PENGGALI KUBUR" ? (umur < 65 ? 366800 : 350000) : (umur < 65 ? 316800 : 300000);
     const pot = umur < 65 ? 16800 : 0;
     hasil.push({ data_detail_id: String(id), nama, nik, layanan, layanan_kode: KODE[layanan] || layanan, nomor_rekening: rek || "", kecamatan: kec, kelurahan: kel, umur,
-      jumlah_kotor: kotor, jkm: umur < 65 ? 10000 : 0, jkk: umur < 65 ? 6800 : 0, jumlah_potongan: pot, jumlah_diterima: kotor - pot });
+      jumlah_kotor: kotor, jkm: umur < 65 ? 6800 : 0, jkk: umur < 65 ? 10000 : 0, jumlah_potongan: pot, jumlah_diterima: kotor - pot });
   }
   return hasil.sort((a, b) => a.nik.localeCompare(b.nik));
 }
