@@ -218,6 +218,25 @@ try {
   cek("Rincian Maret: layanan yang berkasnya belum diimpor menampilkan '–' dan 'Belum diimpor'", im && im.slice(2, 4).every((x) => x === "–") && /Belum diimpor/.test(im[9]), JSON.stringify(im));
   await klikTombolTeks("#rekap-isi", "Tutup");
 
+  // ---- Unduh Excel
+  await js("window.__unduhan = []; window.__namaUnduh = ''; const asli = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__unduhan.push(b); return asli(b); }; HTMLAnchorElement.prototype.click = function () { if (this.download) { window.__namaUnduh = this.download; return; } return HTMLElement.prototype.click.call(this); }; true");
+  cek("Tombol Unduh Excel ada, aktif setelah data termuat, bernuansa violet", await tampil("rekap-unduh") && await js("!document.getElementById('rekap-unduh').disabled") && rgb(await warna("rekap-unduh"))[2] > 200 && rgb(await warna("rekap-unduh"))[1] < 100);
+  cek("  modul Excel belum dimuat sebelum tombol diklik", await js("!window.djpmRekapExcel"));
+  const nU = hitung("rekapTahunan");
+  await js("(() => { const b = document.getElementById('rekap-unduh'); b.click(); b.click(); return true; })()");   // klik ganda cepat
+  await tungguSampai("window.__unduhan.length > 0 && !!window.__namaUnduh", "unduhan Rekap", 80);
+  await tidur(500);
+  cek("Klik Unduh Excel (juga klik ganda): SATU permintaan dengan rincian SEMUA, berkas bernama 'Rekap Pembayaran DJPM 2027.xlsx', hanya satu unduhan", hitung("rekapTahunan") === nU + 1 && panggilan.at(-1).args[0] === "SEMUA" && (await js("window.__namaUnduh")) === "Rekap Pembayaran DJPM 2027.xlsx" && (await js("window.__unduhan.length")) === 1, JSON.stringify([hitung("rekapTahunan") - nU, panggilan.at(-1).args, await js("window.__namaUnduh")]));
+  const isiBerkas = await js(`(async () => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await window.__unduhan.at(-1).arrayBuffer()); const w = wb.getWorksheet('Rekap Tahunan'); const f = w.getCell(9, 3).value; return { lembar: wb.worksheets.map((x) => x.name), judul: w.getCell(1, 1).value, usulanFeb: f, jumlahRumus: w.getCell(20, 3).value.formula, rincianSemua: wb.getWorksheet('Per Layanan').rowCount > 6 }; })()`);
+  cek("  berkas yang diunduh dapat dibaca: 3 lembar, judul resmi, usulan Februari 2.600.000, JUMLAH berupa rumus, Per Layanan terisi", JSON.stringify(isiBerkas.lembar) === JSON.stringify(["Rekap Tahunan", "Per Layanan", "Pemeriksaan & Sumber Data"]) && /^REKAPITULASI PEMBAYARAN DANA JASA/.test(isiBerkas.judul) && isiBerkas.usulanFeb === 2600000 && isiBerkas.jumlahRumus === "SUM(C8:C19)" && isiBerkas.rincianSemua, JSON.stringify(isiBerkas));
+  cek("  tombol kembali normal, tulisan 'Unduh Excel'", (await teks("#rekap-unduh")) === "Unduh Excel" && await js("!document.getElementById('rekap-unduh').disabled"));
+  skenario = "galat";
+  const nGagal = await js("window.__unduhan.length");
+  await klik("#rekap-unduh");
+  await tidur(1500);
+  cek("Unduh saat server galat: tidak ada berkas baru, tombol pulih (tulisan semula, aktif)", (await js("window.__unduhan.length")) === nGagal && (await teks("#rekap-unduh")) === "Unduh Excel" && await js("!document.getElementById('rekap-unduh').disabled"));
+  skenario = "normal";
+
   // ---- navigasi dari peringatan
   const sebelumDaftar = hitung("daftarRealisasiDjpm");
   cek("Tombol 'Buka Realisasi DJPM' di peringatan ada", await js("[...document.querySelectorAll('#rekap-isi section button')].some((b) => b.textContent.trim() === 'Buka Realisasi DJPM')"));
@@ -247,6 +266,7 @@ try {
   skenario = "galat";
   await klik("#tools-tab-rekap");
   await tungguSampai("/Rekap belum dapat dimuat/.test(document.getElementById('rekap-isi').textContent)", "keadaan galat");
+  cek("Galat server: tombol Unduh Excel nonaktif (belum ada data)", await js("document.getElementById('rekap-unduh') === null || document.getElementById('rekap-unduh').disabled"));
   cek("Galat server: pesan ramah + tombol Coba lagi (tanpa tabel)", /Terjadi kesalahan saat menyusun rekap pembayaran/.test(await isi()) && await js("[...document.querySelectorAll('#rekap-isi button')].some((b) => b.textContent.trim() === 'Coba lagi') && !document.querySelector('#rekap-isi table')"));
   skenario = "normal";
   await klikTombolTeks("#rekap-isi", "Coba lagi");

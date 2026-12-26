@@ -27,7 +27,7 @@ export interface MasukanRekap {
   /** Retur yang sudah dibayar ulang (laporan SUDAH DIBAYARKAN), dikelompokkan menurut bulan pembayaran asal. */
   dibayarUlang: { bulan: string; layanan: string; orang: number; rupiah: number }[];
   /** Jumlah baris Data Retur (berkas retur bank) per bulan. */
-  dataRetur: { bulan: string; n: number }[];
+  dataRetur: { bulan: string; n: number; dibuatAt?: string | null }[];
   /** Orang yang tersalur di berkas bank DAN dibayar ulang pada bulan yang sama (bayar dua kali). */
   bayarGanda: { bulan: string; n: number }[];
   /** Usulan BPJS TK (potongan) per bulan. */
@@ -73,6 +73,7 @@ export function susunRekap(m: MasukanRekap, bulanRinci = "") {
   const ulangPerBulan = peta(m.dibayarUlang, (x) => x.bulan);
   const daftarPerBulan = new Map(m.daftar.map((d) => [d.bulan, d]));
   const dataReturPerBulan = new Map(m.dataRetur.map((d) => [d.bulan, angka(d.n)]));
+  const dataReturWaktu = new Map(m.dataRetur.map((d) => [d.bulan, d.dibuatAt ?? null]));
   const gandaPerBulan = new Map(m.bayarGanda.map((d) => [d.bulan, angka(d.n)]));
   const bpjsUsulanPerBulan = new Map(m.bpjsUsulan.map((d) => [d.bulan, d]));
   const bpjsRealPerBulan = new Map(m.bpjsRealisasi.map((d) => [d.bulan, d]));
@@ -169,6 +170,7 @@ export function susunRekap(m: MasukanRekap, bulanRinci = "") {
         tidakDibayarkan: br ? angka(br.totalIuran) - angka(br.totalDibayar) : null,
         selisih: br && bu ? angka(br.totalDibayar) - angka(bu.rupiah) : null,
         sudahImpor: !!br,
+        dibuatAt: br?.dibuatAt ?? null,
       }
       : null;
 
@@ -223,10 +225,11 @@ export function susunRekap(m: MasukanRekap, bulanRinci = "") {
       tidakDikenal: tdkDikenal,
       dataRetur,
       bpjs,
-      waktu: { daftar: daftarPerBulan.get(nama)?.diperbaruiAt ?? null, berkas: waktuBerkas },
+      waktu: { daftar: daftarPerBulan.get(nama)?.diperbaruiAt ?? null, berkas: waktuBerkas, dataRetur: dataReturWaktu.get(nama) ?? null },
       jumlahBerkas: berkasBulan.length,
       layananTanpaBerkas: layananTanpaBerkas.sort(),
-      ...(nama === bulanRinci ? { rincian } : {}),
+      // bulanRinci "SEMUA" = rincian per layanan untuk 12 bulan (dipakai Excel); satu nama bulan = hanya bulan itu (dipakai layar).
+      ...(nama === bulanRinci || bulanRinci === "SEMUA" ? { rincian } : {}),
     };
   });
 

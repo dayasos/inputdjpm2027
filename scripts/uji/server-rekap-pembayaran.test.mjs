@@ -157,6 +157,21 @@ test("A2 tidak dikenal (dengan petunjuk bila kas kosong), A3 Data Retur beda, A4
   assert.deepEqual(bln(h, "FEBRUARI").tidakDikenal, { orang: 1, rupiah: 300000 });
 });
 
+test("rincian \"SEMUA\" = rincian per layanan di 12 bulan; waktu impor BPJS dan Data Retur ikut", () => {
+  const m = februariLengkap();
+  m.dataRetur = [{ bulan: "FEBRUARI", n: 2, dibuatAt: "2027-02-28T00:00:00Z" }];
+  m.bpjsUsulan = [{ bulan: "FEBRUARI", orang: 7, rupiah: 117600 }];
+  m.bpjsRealisasi = [{ bulan: "FEBRUARI", totalIuran: 117600, totalDibayar: 117600, dibuatAt: "2027-02-27T00:00:00Z" }];
+  const h = R.susunRekap(m, "SEMUA");
+  assert.ok(h.bulan.every((b) => Array.isArray(b.rincian)));
+  assert.equal(bln(h, "FEBRUARI").rincian.length, 2);
+  assert.equal(bln(h, "JANUARI").rincian.length, 0);
+  assert.equal(bln(h, "FEBRUARI").waktu.dataRetur, "2027-02-28T00:00:00Z");
+  assert.equal(bln(h, "FEBRUARI").bpjs.dibuatAt, "2027-02-27T00:00:00Z");
+  assert.equal(bln(h, "JANUARI").waktu.dataRetur, null);
+  assert.equal(R.susunRekap(m, "MARET").bulan.filter((b) => b.rincian).length, 1);
+});
+
 test("A2: petunjuk simpan ulang bila Rekening Kas diisi sesudah berkas disimpan", () => {
   const m = februariLengkap();
   m.hasil.push({ bulan: "FEBRUARI", layanan: "IMAM MASJID", hasil: "TIDAK DITEMUKAN", orang: 1, rupiah: 300000, n: 1 });
@@ -184,7 +199,7 @@ test("BPJS TK (tabel B): potongan, tagihan, dibayar, tidak dibayarkan, selisih; 
   m.bpjsRealisasi = [{ bulan: "FEBRUARI", totalIuran: 134400, totalDibayar: 100800, dibuatAt: "2027-02-27T00:00:00Z" }];
   const h = R.susunRekap(m);
   const b = bln(h, "FEBRUARI").bpjs;
-  assert.deepEqual(b, { potongan: { orang: 7, rupiah: 117600 }, tagihan: 134400, dibayar: 100800, tidakDibayarkan: 33600, selisih: -16800, sudahImpor: true });
+  assert.deepEqual(b, { potongan: { orang: 7, rupiah: 117600 }, tagihan: 134400, dibayar: 100800, tidakDibayarkan: 33600, selisih: -16800, sudahImpor: true, dibuatAt: "2027-02-27T00:00:00Z" });
   assert.ok(kode(h, "FEBRUARI").includes("A7"));
   assert.deepEqual(h.jumlah.bpjs, { potongan: 117600, tagihan: 134400, dibayar: 100800, tidakDibayarkan: 33600 });
   // dibayar = potongan -> tidak ada A7; usulan saja (belum diimpor) -> nilai null, tanpa A7
@@ -287,6 +302,16 @@ async function dibayarUlang(pg, bulan, n, layanan, jumlah, { status = "SUDAH DIB
 }
 const sesiUtama = () => S.rekapTahunan("utama", "FEBRUARI", "t1");
 
+test("SEMUA diterima sebagai bulan rincian di database; nama bulan ngawur tetap ditolak", opsi, async () => {
+  const pg = await siapkan();
+  await dataFebruari(pg);
+  const h = await S.rekapTahunan("utama", "semua");
+  assert.equal(h.sukses, true, h.pesan);
+  assert.ok(h.bulan.every((b) => Array.isArray(b.rincian)));
+  assert.equal(h.bulan.find((b) => b.bulan === "FEBRUARI").waktu.dataRetur !== null, true);
+  assert.equal((await S.rekapTahunan("utama", "SEMUANYA")).sukses, false);
+});
+
 test("peran: bukan Admin Utama / Verifikator / tanpa sesi ditolak tanpa menulis apa pun dan tanpa membocorkan data", opsi, async () => {
   const pg = await siapkan();
   await usulan(pg, "FEBRUARI", "DJPM", [[1, "BILAL JENAZAH", 400000]]);
@@ -387,7 +412,7 @@ test("MARET sebagian + BPJS + A6/A8/A9/A7 dari database", opsi, async () => {
   assert.equal(m.status, "SEBAGIAN");
   assert.deepEqual(m.usulanBasis, { orang: 2, rupiah: 800000 });
   assert.deepEqual(m.layananTanpaBerkas, ["IMAM MASJID"]);
-  assert.deepEqual(m.bpjs, { potongan: { orang: 2, rupiah: 33600 }, tagihan: 33600, dibayar: 16800, tidakDibayarkan: 16800, selisih: -16800, sudahImpor: true });
+  assert.deepEqual(m.bpjs, { potongan: { orang: 2, rupiah: 33600 }, tagihan: 33600, dibayar: 16800, tidakDibayarkan: 16800, selisih: -16800, sudahImpor: true, dibuatAt: m.bpjs.dibuatAt });
   const kodeBulan = (b) => h.perhatian.filter((p) => p.bulan === b).map((p) => p.kode).sort();
   assert.deepEqual(kodeBulan("MARET"), ["A6", "A7"]);
   assert.deepEqual(kodeBulan("APRIL"), ["A9"]);

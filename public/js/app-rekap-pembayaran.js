@@ -2,6 +2,7 @@
 // retur dibayar ulang, SILPA, persen) dan iuran BPJS TK. Rencana: plans/plan-rekap-pembayaran.md (bagian 11.4, 11.5).
 // Dimuat saat tab Rekap dibuka (app-realisasi.js). Semua angka dihitung di server (aksi rekapTahunan: baca saja, tanpa data pribadi); layar ini hanya
 // menggambar dan TIDAK menghitung ulang kecuali penjumlahan tampilan yang sudah disediakan server. Teks dari server selalu lewat textContent.
+// Tombol Unduh Excel memuat app-rekap-pembayaran-excel.js (dimuat sekali, saat unduh pertama) dan meminta rincian 12 bulan dalam SATU permintaan.
 // Warna layar ini = violet (tab lain di bilah Pembayaran: sky dan emerald).
 (function (global) {
   'use strict';
@@ -29,6 +30,11 @@
   var semuaPerhatian = false;
   var urutan = 0;           // nomor permintaan rekap: jawaban basi diabaikan
   var urutanRincian = 0;
+  var urutanUnduh = 0;
+  var modulExcel = null;    // Promise pemuatan app-rekap-pembayaran-excel.js
+  // Versi skrip ini (?v=...) dipakai juga untuk memuat penyusun Excel.
+  var VERSI = '';
+  try { VERSI = ((document.currentScript && /[?&]v=([^&]+)/.exec(document.currentScript.src)) || [])[1] || ''; } catch (_e) { VERSI = ''; }
   var generasi = 0;         // naik saat layar dikosongkan (keluar/ganti akun): pekerjaan lama tidak boleh menggambar lagi
 
   // ---------------------------------------------------------------- pembantu
@@ -53,6 +59,7 @@
       run[aksi].apply(run, [dataPengguna.token].concat(args || []));
     });
   }
+  function toast(pesan, jenis) { if (typeof tampilkanToast === 'function') tampilkanToast(pesan, jenis); }
   function pesanGalat(e) { return typeof pesanErrorRamah === 'function' ? pesanErrorRamah(e) : String((e && e.message) || e); }
   function angka(n) { return Number(n || 0).toLocaleString('id-ID'); }
   function rp(n) { var x = Number(n || 0); return (x < 0 ? '-' : '') + 'Rp ' + Math.abs(x).toLocaleString('id-ID'); }
@@ -379,8 +386,16 @@
     el.posisi = buat('p', 'text-xs text-slate-500', '');
     kiri.appendChild(el.posisi);
     kepala.appendChild(kiri);
+    var aksi = buat('div', 'flex flex-wrap gap-2');
+    el.unduh = tombol('Unduh Excel', UTAMA, function () { unduh(); });
+    el.unduh.id = 'rekap-unduh';
+    el.unduh.disabled = true;
+    el.unduh.classList.add('opacity-60');
+    aksi.appendChild(el.unduh);
     el.muatUlang = tombol('Muat ulang', GARIS, function () { muat(); });
-    kepala.appendChild(el.muatUlang);
+    el.muatUlang.id = 'rekap-muat-ulang';
+    aksi.appendChild(el.muatUlang);
+    kepala.appendChild(aksi);
     wadah.appendChild(kepala);
     el.isi = buat('div', '');
     wadah.appendChild(el.isi);
@@ -439,6 +454,7 @@
       }
       data = h;
       diambilPada = new Date().toISOString();
+      if (el.unduh && !unduhSibuk) { el.unduh.disabled = false; el.unduh.classList.remove('opacity-60'); }
       // Rincian diperbarui hanya bila pengguna tidak membuka/menutup rincian lain selama menunggu.
       if (bulanRinci && rincian && rincian.bulan === bulanRinci && rinciSaya === urutanRincian) {
         var baru = h.bulan.filter(function (x) { return x.bulan === bulanRinci; })[0];
@@ -453,8 +469,50 @@
     });
   }
 
+  // ---------------------------------------------------------------- unduh Excel
+  var unduhSibuk = false;
+  function muatModulExcel() {
+    if (global.djpmRekapExcel) return Promise.resolve(global.djpmRekapExcel);
+    if (!modulExcel) {
+      modulExcel = new Promise(function (resolve, reject) {
+        var sk = document.createElement('script');
+        var gagal = function () { sk.remove(); modulExcel = null; reject(new Error('Penyusun Excel gagal dimuat. Periksa koneksi, lalu coba lagi.')); };
+        sk.src = '/js/app-rekap-pembayaran-excel.js' + (VERSI ? '?v=' + VERSI : '');
+        sk.onload = function () { if (global.djpmRekapExcel) resolve(global.djpmRekapExcel); else gagal(); };
+        sk.onerror = gagal;
+        document.head.appendChild(sk);
+      });
+    }
+    return modulExcel;
+  }
+  function unduh() {
+    if (unduhSibuk || !data) return;
+    unduhSibuk = true;
+    var gen = generasi, saya = ++urutanUnduh, tag = 'excel-' + saya, btn = el.unduh;
+    btn.disabled = true; btn.classList.add('opacity-60'); btn.textContent = 'Menyusun...';
+    var pulih = function () { unduhSibuk = false; btn.disabled = false; btn.classList.remove('opacity-60'); btn.textContent = 'Unduh Excel'; };
+    // Satu permintaan membawa rincian 12 bulan; berkas disusun dari jawaban yang SAMA (angka di Excel = angka pada saat unduh, bukan tampilan lama).
+    server('rekapTahunan', ['SEMUA', tag]).then(function (h) {
+      if (gen !== generasi || saya !== urutanUnduh) return null;
+      if (!h || h.sukses === false || !h.bulan || h.tag !== tag) throw new Error((h && h.pesan) || 'Rekap tidak dapat dimuat. Silakan coba lagi.');
+      return muatModulExcel().then(function (X) {
+        h.diambilPada = new Date().toISOString();
+        return X.susun(h).then(function (isi) { return { X: X, isi: isi }; });
+      });
+    }).then(function (x) {
+      if (!x || gen !== generasi || saya !== urutanUnduh) { if (gen === generasi) pulih(); return; }
+      x.X.simpanBerkas(x.isi, x.X.namaBerkas());
+      pulih();
+      toast('Rekap Pembayaran DJPM ' + TAHUN + ' diunduh.', 'sukses');
+    }).catch(function (e) {
+      if (gen !== generasi) return;
+      pulih();
+      toast(pesanGalat(e), 'gagal');
+    });
+  }
+
   function kosongkan() {
-    generasi++; urutan++; urutanRincian++;
+    generasi++; urutan++; urutanRincian++; urutanUnduh++; unduhSibuk = false;
     data = null; diambilPada = null; rincian = null; semuaPerhatian = false;
     if (el.wadah) el.wadah.textContent = '';
     el = {};

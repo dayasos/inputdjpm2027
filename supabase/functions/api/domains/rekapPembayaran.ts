@@ -26,12 +26,12 @@ function gabungRetur(x: { bulan: string; layanan: string; jumlah: number[] }[]) 
   return [...peta.values()];
 }
 
-/** `bulan` (opsional) = bulan yang dirinci per layanan; `tag` (opsional) dikembalikan apa adanya supaya layar bisa membuang jawaban usang. */
+/** `bulan` (opsional) = bulan yang dirinci per layanan, atau "SEMUA" (12 bulan, untuk Excel); `tag` (opsional) dikembalikan apa adanya supaya layar bisa membuang jawaban usang. */
 export async function rekapTahunan(token: string, bulan?: unknown, tag?: unknown) {
   const akses = await wajibUtama(token, PESAN_TOLAK);
   if ("galat" in akses) return akses.galat;
   const rinci = String(bulan ?? "").toUpperCase().trim();
-  if (rinci && !(BULAN_REKAP as readonly string[]).includes(rinci)) return { sukses: false, pesan: "Bulan tidak valid." };
+  if (rinci && rinci !== "SEMUA" && !(BULAN_REKAP as readonly string[]).includes(rinci)) return { sukses: false, pesan: "Bulan tidak valid." };
   try {
     // Berurutan dan eksplisit (await satu per satu, bukan Promise.all): kueri paralel lewat pooler pernah menggantung (lihat catatan koneksi DB); 11 agregat kecil cukup cepat.
     const baca = async (k: PromiseLike<unknown>) => (await k) as unknown as Baris[];
@@ -58,7 +58,7 @@ export async function rekapTahunan(token: string, bulan?: unknown, tag?: unknown
         join lapor_retur l on l.id = b.laporan_id and l.perbaikan_id = b.perbaikan_id and l.status = 'SUDAH DIBAYARKAN'
         where p.tahun = ${TAHUN_AKTIF} group by p.bulan, b.layanan`);
     const dataRetur = await baca(sql`
-        select h.bulan, count(*)::int as n
+        select h.bulan, count(*)::int as n, max(h.dibuat_at) as dibuat_at
         from retur_bulan h join retur_bulan_baris b on b.retur_bulan_id = h.id
         where h.tahun = ${TAHUN_AKTIF} group by h.bulan`);
     const ganda = await baca(sql`
@@ -85,7 +85,7 @@ export async function rekapTahunan(token: string, bulan?: unknown, tag?: unknown
       hasil: hasil.map((r: Baris) => ({ bulan: String(r.bulan), layanan: String(r.layanan ?? ""), hasil: String(r.hasil), orang: Number(r.orang), rupiah: Number(r.rupiah), n: Number(r.n) })),
       returBaris: gabungRetur(retur.map((r: Baris) => ({ bulan: String(r.bulan), layanan: String(r.layanan ?? ""), jumlah: Array.from({ length: Number(r.n) }, () => Number(r.jumlah)) }))),
       dibayarUlang: ulang.map((r: Baris) => ({ bulan: String(r.bulan), layanan: String(r.layanan ?? ""), orang: Number(r.orang), rupiah: Number(r.rupiah) })),
-      dataRetur: dataRetur.map((r: Baris) => ({ bulan: String(r.bulan), n: Number(r.n) })),
+      dataRetur: dataRetur.map((r: Baris) => ({ bulan: String(r.bulan), n: Number(r.n), dibuatAt: teks(r.dibuat_at) })),
       bayarGanda: ganda.map((r: Baris) => ({ bulan: String(r.bulan), n: Number(r.n) })),
       bpjsUsulan: bpjsUsulan.map((r: Baris) => ({ bulan: String(r.bulan), orang: Number(r.orang), rupiah: Number(r.rupiah) })),
       bpjsRealisasi: bpjsReal.map((r: Baris) => ({ bulan: String(r.bulan), totalIuran: Number(r.total_iuran), totalDibayar: Number(r.total_dibayar), dibuatAt: teks(r.dibuat_at) })),
