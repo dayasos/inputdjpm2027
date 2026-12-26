@@ -1,7 +1,9 @@
 # Rencana: Tab "Rekap" di menu Pembayaran (Rekapitulasi 12 bulan)
 
 Disusun 2026-12-25, **ditinjau ulang 2026-12-25** (permintaan user: rekap mudah dibaca dan profesional).
-Status: **rencana, belum ada kode.** Arti rekening Dinsos terjawab user 2026-12-25 (3.1). Menunggu jawaban K1-K8 (bagian 9).
+Status: **K1-K8 TERJAWAB 2026-12-26; R0 (perbaikan Realisasi DJPM) sudah TAYANG. Rencana final = BAGIAN 11 (paling bawah).**
+Bagian 1-9 adalah latar dan rancangan awal; bila ada beda, **bagian 11 yang berlaku** (sumber angka retur kini jelas = hasil RETUR, tersalur = COCOK + LAYANAN BERBEDA).
+Belum ada kode untuk tab Rekap.
 
 ---
 
@@ -287,3 +289,139 @@ Urutan rilis (tiap langkah minta izin sendiri):
 4. Deploy Worker; cek situs langsung (skrip ?v=20271240, app-realisasi-djpm/excel 200).
 5. BARU SESUDAH itu user mengisi Rekening Kas Dinsos di layar Realisasi DJPM (nomor asli TIDAK boleh masuk repo/obrolan tertulis ke layanan luar), lalu import berkas bank asli.
 Pembatalan: sebelum ada baris RETUR tersimpan, migrasi bisa dibalik (lihat kepala berkasnya); api/frontend bisa dikembalikan ke commit 743a72d.
+
+---
+
+## 11. RENCANA FINAL (disetujui 2026-12-26)
+
+### 11.1 Keputusan pengguna
+| | Keputusan |
+|---|---|
+| K1 | Retur menurut **berkas bank** = angka utama; **Data Retur** = pembanding jumlah orang (⚠ bila beda) - **setuju** |
+| K2 | Bulan yang berkas banknya belum diimpor: retur "–" (Data Retur hanya di rincian) - **setuju** |
+| K3 | **Tanpa blok tanda tangan** di Excel (diputuskan user) |
+| K4 | Judul "REKAPITULASI PEMBAYARAN DANA JASA PELAYANAN MASYARAKAT (DJPM) KOTA MEDAN" - **setuju** |
+| K5 | BPJS TK sebagai Tabel B terpisah - **setuju** |
+| K6 | Hanya tahun 2027 - **setuju** |
+| K7 | Kartu Dashboard ditunda - **setuju** |
+| K8 | Hanya Admin Utama - **setuju** |
+
+### 11.2 Dasar yang sudah berdiri (hasil R0, tayang 2026-12-26)
+- Baris rekening kas Dinsos tersimpan sebagai hasil **RETUR** di `realisasi_djpm_baris` (dikenali dari nomor di tabel `realisasi_rekening_kas`). Orang retur = rupiah / nominal layanan (`hitungRetur`).
+- Jadi untuk Rekap: **Tersalur** = hasil COCOK + LAYANAN BERBEDA; **Retur** = hasil RETUR; baris **TIDAK DITEMUKAN** = "rekening tidak dikenal" (anomali, bukan retur).
+- Tanpa perubahan basis data: Rekap hanya MEMBACA (tidak ada migrasi, tidak ada tabel baru, tidak ada tulis).
+- Syarat data: Rekap baru bermakna bila Admin Utama sudah mengisi Rekening Kas Dinsos. Bila kas belum disetel dan ada baris TIDAK DITEMUKAN, Rekap menampilkan petunjuk yang sama dengan layar Realisasi.
+
+### 11.3 Prinsip rancangan (agar cerdas dan profesional)
+1. **Satu sumber kebenaran.** Angka Rekap harus sama persis dengan layar sumbernya untuk bulan yang sama (Realisasi DJPM, Proses Retur, Realisasi BPJS TK). Dijamin uji silang otomatis (11.8), bukan kebetulan.
+2. **Jujur soal data kosong.** "–" berbeda dari 0. Setiap bulan punya **Status data** (● Lengkap / ◐ Sebagian + apa yang kurang / ○ Belum ada).
+3. **Persen yang adil.** % tersalur dihitung terhadap usulan **layanan yang berkasnya sudah diimpor** saja (basis disebut di keterangan). Bulan dengan 12 dari 16 layanan tidak tampak "rendah" hanya karena 4 layanan belum diimpor. Tampil dengan penanda "sementara" bila bulannya Sebagian. Pembulatan: nilai di bawah 100% **dipotong** (99,996% tampil 99,99%, bukan 100,00%).
+4. **Rekap yang memeriksa dirinya sendiri.** Bagian "Perlu perhatian" di atas tabel mengumpulkan semua tanda ⚠ lintas bulan (11.5) lengkap dengan alasan dan tautan ke tempat memperbaikinya. Angka yang tidak wajar tidak dibiarkan diam.
+5. **Tidak ada data pribadi** di Rekap (hanya agregat; nama/NIK tetap hanya di layar sumber).
+6. **Ringan bagi server.** Semua penjumlahan di SQL (tidak membaca baris satu per satu ke Edge Function), satu permintaan per tampilan; pelajaran HTTP 546 (batas CPU) dijaga dengan uji tolok ukur data besar.
+
+### 11.4 Definisi angka (per bulan; orang dan rupiah)
+| Kolom | Definisi |
+|---|---|
+| Usulan | Jumlah `jumlah_diterima` daftar Pembayaran DJPM bulan itu (`pembayaran_baris`; satu batch per bulan per jenis, dibuat ulang = ditimpa, waktunya disebut). Per layanan menurut `pembayaran_baris.layanan` |
+| Tersalur (bank) | Baris COCOK + LAYANAN BERBEDA, dikelompokkan menurut **layanan berkas**; orang = NIK berbeda per layanan (NIK ganda dijumlahkan rupiahnya, dihitung 1 orang) - sama persis dengan rekap Realisasi DJPM |
+| Retur (rek. Dinsos) | Baris RETUR; orang = rupiah / nominal layanan (per layanan, lalu dijumlahkan) |
+| Retur dibayar ulang | `retur_perbaikan_baris.jumlah` untuk laporan **SUDAH DIBAYARKAN**, dicatat di **bulan pembayaran asal** (sama dengan ringkasan Proses Retur) |
+| Jumlah tersalur | Tersalur (bank) + Retur dibayar ulang |
+| SILPA | Retur (bank) - Retur dibayar ulang (= Usulan - Jumlah tersalur bila berkas lengkap). **Bila negatif** (dibayar ulang melebihi retur bank, mis. kas belum disetel) ditampilkan APA ADANYA dengan ⚠, tidak dibulatkan ke 0 |
+| % | Jumlah tersalur / Usulan basis (layanan yang berkasnya sudah diimpor) |
+| Usulan basis | Usulan hanya untuk layanan yang berkas banknya sudah diimpor bulan itu |
+| Tidak dikenal | Baris TIDAK DITEMUKAN (rupiah + jumlah baris); idealnya 0, selain itu ⚠ |
+**Bulan Sebagian** (sebagian layanan belum diimpor): Tersalur, Retur, Retur dibayar ulang, Jumlah tersalur, SILPA dan % dihitung **hanya untuk layanan yang berkasnya sudah diimpor** (sejalan K2). Kolom Usulan tetap penuh, dengan baris kecil "basis 12/16 layanan: Rp X". Retur dibayar ulang untuk layanan yang belum diimpor tampil di rincian saja (tidak mengubah SILPA, agar tidak muncul SILPA negatif palsu).
+**Status data DJPM:** ○ Belum ada = daftar Pembayaran belum dibuat dan belum ada berkas bank · ◐ Sebagian = daftar ada, sebagian layanan sudah punya berkas bank (menyebut n/N dan layanan yang kurang) · ● Lengkap = semua layanan di daftar punya berkas bank. Status BPJS TK terpisah di Tabel B (daftar BPJS ada? invoice diimpor?).
+BPJS TK (Tabel B): Potongan diusulkan = jumlah `jumlah_potongan` daftar Pembayaran jenis BPJS (sumber yang sama dengan Realisasi BPJS TK); Tagihan = `realisasi_bpjs.total_iuran`; Dibayar = `total_dibayar`; Tidak dibayarkan = Tagihan - Dibayar; Selisih = Dibayar - Potongan.
+**Aturan tanda ⚠ (per bulan):**
+| Kode | Syarat | Pesan |
+|---|---|---|
+| A1 | Per layanan berbasis: usulan != total berkas bank (`total_berkas`, atau `total_terbaca` bila berkas tanpa baris total) | Usulan berbeda dari total berkas (selisih Rp X): daftar Pembayaran dibuat ulang atau berkas kurang |
+| A2 | Tidak dikenal > 0 | N baris rekening tidak dikenal (Rp X); lihat Realisasi DJPM bulan itu. Bila Rekening Kas Dinsos baru disetel SESUDAH berkas disimpan: impor ulang berkas itu |
+| A3 | **Hanya bulan Lengkap**: total orang retur bank (semua layanan) != jumlah baris Data Retur bulan itu | Retur bank N orang, Data Retur M orang. (Data Retur = satu berkas per bulan untuk semua layanan; kolom layanan hanya terisi di baris COCOK, jadi perbandingan per layanan hanya informasi di rincian, bukan tanda ⚠) |
+| A4 | Retur tidak kelipatan nominal | Jumlah retur bukan kelipatan nominal layanan |
+| A5 | SILPA < 0 | Retur dibayar ulang melebihi retur menurut bank |
+| A6 | Layanan di usulan tanpa berkas bank (hanya bulan Sebagian) | Berkas bank belum diimpor: layanan ... |
+| A7 | Selisih BPJS != 0 | Selisih dibayar dan potongan Rp X |
+| A8 | NIK yang tersalur di berkas bank bulan itu JUGA dibayar ulang (SUDAH DIBAYARKAN) lewat Proses Retur bulan yang sama | Kemungkinan dibayar dua kali: N orang (Rp X) tersalur di berkas bank dan juga dibayar ulang. Jumlah tersalur bisa terhitung ganda; periksa Proses Retur |
+| A9 | Ada berkas bank tetapi daftar Pembayaran bulan itu belum dibuat | Usulan tidak diketahui; % dan SILPA "–" sampai daftar dibuat |
+(Usulan - Jumlah tersalur - SILPA = Usulan - Tersalur - Retur = selisih A1 + Tidak dikenal; jadi pemeriksaan "rumus tertutup" sudah tercakup A1 dan A2, tidak perlu kode tersendiri.)
+
+### 11.5 Layar (tab "Rekap", sesudah Pembayaran | Realisasi)
+```
+REKAPITULASI PEMBAYARAN DANA JASA PELAYANAN MASYARAKAT (DJPM) KOTA MEDAN - TAHUN 2027
+Posisi data: 26 Desember 2027 14.05 WIB                                  [Muat ulang] [Unduh Excel]
+┌ Perlu perhatian (2) ─────────────────────────────────────────────────────────────────────────┐
+│ ⚠ Januari: 3 baris rekening tidak dikenal (Rp 900.000) → Buka Realisasi DJPM                  │
+│ ⚠ Februari: Retur bank 4 orang, Data Retur 5 orang → Buka Retur                               │
+└──────────────────────────────────────────────────────────────────────────────────────────────┘
+[ Total Usulan ]  [ Total Jumlah Tersalur · % ]  [ SILPA (retur belum dibayar ulang) ]  [ Iuran BPJS TK Dibayar ]
+Tabel A  Kompensasi DJPM per bulan   (kolom: Bulan | Usulan | Tersalur bank | Retur rek. Dinsos | Retur dibayar ulang | Jumlah tersalur | % | SILPA | Status data)
+Tabel B  Iuran BPJS TK per bulan     (Bulan | Potongan | Tagihan | Tidak dibayarkan | Dibayar | Selisih | Status)
+Keterangan rumus (huruf kecil)
+```
+- Kartu = jumlah **bulan yang sudah berdata** + teks kecil "dari n bulan berdata".
+- Rupiah rata kanan, angka tabular, ribuan titik, tanpa "Rp" per sel; orang di baris kedua kecil abu-abu; "–" abu-abu untuk belum ada data.
+- Klik nama bulan → **panel rincian per layanan** bulan itu (kolom sama + Data Retur baris COCOK per layanan + jumlah baris Data Retur tanpa layanan + Tidak dikenal) + kalimat penjelas ("Januari: 4 penerima Bilal Jenazah retur (Rp1.600.000); 3 sudah dibayar ulang; SILPA Rp400.000 (1 orang)") + petunjuk penelusuran ke layar sumber (tombol langsung ke tab/bulan itu bila navigasi antar-tab cukup sederhana; bila tidak, teks petunjuk).
+- Keadaan: memuat (kerangka abu-abu), kosong ("Belum ada data 2027"), galat (pesan ramah + Coba lagi); penjaga permintaan basi (pola `urutan`/`generasi` seperti Realisasi); kosong total saat keluar/ganti akun.
+- HP: tabel bergulir horizontal, kolom Bulan menempel (sticky), kartu 2x2.
+- **Warna tab**: tiap tab punya warna sendiri dan bingkai isian ikut warna tab (aturan proyek). Pembayaran = sky, Realisasi = emerald; pilih warna Rekap yang BELUM dipakai tab lain (cek saat R2; kandidat violet). Hanya kelas yang sudah ada di tailwind.css, atau `npm run build:css` + commit CSS bila terpaksa (`npm run check-css` harus OK).
+- Kode di berkas baru `public/js/app-rekap-pembayaran.js` (+ `app-rekap-pembayaran-excel.js`), dimuat malas, hanya untuk Admin Utama; tidak menambah isi `index.html`/`app-transaksi.js` (aturan: berkas > 3.500 baris tidak dibesarkan).
+
+### 11.6 Excel "Rekap Pembayaran DJPM 2027.xlsx" (dibuat di browser, exceljs, dimuat malas)
+| Lembar | Isi |
+|---|---|
+| **Rekap Tahunan** | Kop 3 baris (judul, tahun, posisi data) · Tabel A (judul kolom bertingkat) · baris JUMLAH · Tabel B · keterangan rumus. **Tanpa blok tanda tangan (K3).** |
+| **Per Layanan** | 12 bulan x layanan: usulan, tersalur, retur, dibayar ulang, SILPA (orang dan Rp), tidak dikenal |
+| **Pemeriksaan & Sumber Data** | Daftar "Perlu perhatian" (kode A1-A8 + pesan), waktu daftar Pembayaran/BPJS tiap bulan, layanan yang sudah/belum ada berkas bank, waktu impor invoice BPJS & Data Retur |
+- Angka sungguhan (bukan teks); Rupiah `#,##0`; persen dua desimal (aturan potong 11.3 butir 3); NIK/nama tidak ada.
+- **Total dan kolom turunan memakai rumus Excel** (SUM, jumlah tersalur, SILPA, %; persen memakai `TRUNC(x/y, 4)` agar aturan potong 11.3 butir 3 juga berlaku di Excel), disimpan bersama nilai hasilnya, supaya pemeriksa bisa menelusuri hitungannya dan berkas tetap benar bila dibuka di penampil tanpa kalkulasi. Hanya angka dari sistem yang masuk rumus (teks pengguna tidak pernah jadi rumus). Diuji baca balik: rumus dan nilai cocok.
+- Cetak: A4 landscape, muat 1 halaman lebar, judul kolom berulang, nomor halaman di kaki, kolom Bulan dibekukan, JUMLAH tebal bergaris atas tebal, teks panjang dibungkus (pelajaran R0-c).
+- Bulan tanpa data dikosongkan (bukan 0); bulan Sebagian ditandai teks "SEBAGIAN" di kolom Status.
+
+### 11.7 Server (R1)
+- Aksi baca baru `rekapTahunan(token, bulan?, tag?)` di `domains/rekapPembayaran.ts`, `wajibUtama`, ditambahkan ke `AKSI_BACA_AMAN_DIRETRY` (api-bridge) dan tabel aksi `index.ts`.
+- Tanpa `bulan`: 12 baris + JUMLAH + `posisiData` + status data + daftar "perlu perhatian". Dengan `bulan`: rincian per layanan bulan itu.
+- Kueri agregat (`sum ... group by bulan`/`bulan, layanan`): usulan DJPM, usulan BPJS (`jumlah_potongan`), realisasi DJPM (per hasil; orang = NIK berbeda per layanan berkas), `realisasi_djpm` (total berkas/terbaca), `realisasi_bpjs`, `retur_bulan_baris` (jumlah baris per bulan; per layanan hanya COCOK), `retur_perbaikan_baris` + `lapor_retur` SUDAH DIBAYARKAN (dibayar ulang per bulan asal dan layanan; juga untuk A8). Tidak ada NIK/nama di jawaban; log tanpa data pribadi; galat ramah.
+- Tidak ada migrasi. Rilis server = deploy api saja.
+
+### 11.8 Pengujian
+- **Uji silang satu-sumber:** untuk bulan yang sama, Usulan/Tersalur/Retur Rekap = `rekapRealisasiDjpm` (termasuk NIK ganda dan LAYANAN BERBEDA); retur dibayar ulang = ringkasan Proses Retur; potongan/tagihan/dibayar BPJS = Realisasi BPJS TK.
+- Bulan Sebagian: angka hanya dari layanan yang diimpor; retur dibayar ulang layanan belum diimpor tidak membuat SILPA negatif.
+- Bulan tanpa data = "–" (bukan 0); status Lengkap/Sebagian/Belum benar; % berbasis layanan yang diimpor; pemotongan 99,996% -> 99,99%.
+- SILPA negatif tampil dengan ⚠ (kas belum disetel + sudah dibayar ulang); kas belum disetel + ada tidak dikenal = petunjuk.
+- Setiap kode ⚠ A1-A8 punya satu uji pemicu dan satu uji "tidak memicu".
+- Retur tidak dihitung ganda (NIK transfer ganda, laporan diproses ulang); retur dibayar ulang tercatat di bulan asal.
+- Keamanan: bukan Admin Utama ditolak; tidak ada NIK/nama/nomor rekening di jawaban.
+- Tolok ukur CPU data besar (13.000 penerima, 16 layanan x 12 bulan) di bawah anggaran; uji layar Chrome (kosong, memuat, galat, penjaga basi, HP 375px); Excel dibaca balik (rumus + nilai + cetak); mutasi pada logika baru; `check-css`; suite penuh.
+
+### 11.9 Tahap dan izin
+| Tahap | Isi | Keluaran |
+|---|---|---|
+| **R1** | Server `rekapTahunan` + uji PGlite (data karangan) + uji silang + mutasi | commit lokal |
+| **R2** | Layar tab Rekap + uji layar | commit lokal |
+| **R3** | Excel 3 lembar (rumus + nilai) + uji baca balik | commit lokal |
+| **R4** | Tinjauan mendalam, lalu rilis: deploy api, naikkan `?v=`, push, deploy Worker | tayang |
+Tiap tahap: tinjauan mendalam sebelum commit; **setiap commit, push, deploy butuh izin eksplisit yang menyebut tindakannya**. Tanpa tulis ke produksi (hanya baca); tidak ada data uji di produksi.
+Pengujian dengan data nyata baru bisa dilakukan setelah berkas bank 2027 diimpor; sampai itu uji memakai data karangan di PGlite. Berkas asli (Realisasi lama) tidak masuk repo.
+
+### 11.10 Risiko
+| Risiko | Penanganan |
+|---|---|
+| Rekening kas belum disetel | Petunjuk di Rekap + A2; baris tidak dikenal tidak diam-diam dianggap retur |
+| Daftar Pembayaran dibuat ulang sesudah realisasi | A1 + waktu daftar disebut |
+| Berkas bank sebagian | Status Sebagian + A6 + % berbasis layanan yang diimpor |
+| Beda angka dengan layar lain | Uji silang otomatis; satu-satunya rumus "milik Rekap" = penjumlahan dan %, diuji |
+| Beban kueri | Agregat SQL, satu permintaan, tolok ukur CPU |
+
+### 11.11 Tinjauan mendalam rencana (2026-12-26), dicocokkan ke skema dan kode
+1. Usulan: `pembayaran_batch` unik per (tahun, bulan, jenis), jadi "terbaru" diganti "satu batch per bulan per jenis".
+2. Potongan BPJS: Realisasi BPJS TK memakai `jumlah_potongan`, bukan jkm+jkk; Rekap disamakan (satu sumber).
+3. Data Retur satu berkas per bulan untuk semua layanan; kolom layanan hanya terisi di baris COCOK. A3 dipindah ke tingkat bulan (hanya bulan Lengkap); per layanan hanya informasi.
+4. Bulan Sebagian: semua angka hasil dihitung untuk layanan yang sudah diimpor; tanpa itu retur dibayar ulang layanan yang belum diimpor membuat SILPA negatif palsu dan % terlalu tinggi.
+5. A8 lama ("rumus tidak tertutup") secara aljabar sama dengan A1 + A2, jadi dibuang. Diganti pemeriksaan yang lebih berguna: penerima yang tersalur di berkas bank tetapi juga dibayar ulang lewat Proses Retur (risiko dibayar dua kali dan hitung ganda).
+6. A9 baru: berkas bank ada tetapi daftar Pembayaran belum dibuat.
+7. Persen di Excel memakai TRUNC agar 99,996% tidak tampil 100,00% (format sel Excel membulatkan).
+Juga dipastikan: `realisasi_djpm.total_berkas` boleh kosong (dipakai `total_terbaca`); orang tersalur = NIK berbeda per layanan berkas (sama dengan rekap Realisasi); `retur_perbaikan_baris` punya kolom layanan dan jumlah, `lapor_retur` punya NIK.
