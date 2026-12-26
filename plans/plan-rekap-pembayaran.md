@@ -457,3 +457,9 @@ Juga dipastikan: `realisasi_djpm.total_berkas` boleh kosong (dipakai `total_terb
   - XML mentah diperiksa: `&` di nama lembar, judul cetak berulang, dan kaki halaman ter-escape benar; margin, tengah halaman, dan beku panel lembar 1-2 sesuai.
   - Mutasi tambahan: 9 mutan, semua tertangkap. 16 uji Excel lulus.
   - Dicatat, tidak diubah: (a) bulan A9 (berkas bank tanpa daftar) ikut pembilang persen tahunan tanpa ikut dasarnya. Ini rumus R1 yang sama dengan layar, dan bulan itu sudah ditandai TINGGI. (b) Potongan BPJS tampil 0 bila invoice ada tetapi daftar BPJS belum dibuat. Ini sama dengan layar.
+
+### 11.15 Tinjauan akhir lintas R1-R3 sebelum rilis (2026-12-26)
+- Skema produksi dicocokkan (hanya baca): semua tabel/kolom yang dipakai 11 kueri ada dengan tipe yang diharapkan; nilai teks (`jenis` DJPM/BPJS, `hasil` COCOK/LAYANAN BERBEDA/TIDAK DITEMUKAN/RETUR, `status` SUDAH DIBAYARKAN) sama dengan constraint tabel. Data produksi saat ini: 2 daftar Pembayaran (DJPM, BPJS), 24.436 baris; Realisasi/Retur masih kosong, jadi Rekap awalnya hanya menampilkan usulan. Contoh cocok: Januari Bilal Jenazah 2.685 orang = Rp 1.074.000.000 = 2.685 x 400.000.
+- Rantai nomor versi aman: `app-pesan-periode.js?v=` -> `app-realisasi.js?v=` -> `app-rekap-pembayaran.js?v=` -> `app-rekap-pembayaran-excel.js?v=`; menaikkan `?v=` di index.html sudah cukup.
+- Temuan baru: judul layar, kop Excel, kaki halaman, dan nama berkas menulis tahun 2027 tetap, padahal server memakai `TAHUN_AKTIF` (env, bisa 2028). Diperbaiki: tahun mengikuti `tahun` dari jawaban server (default 2027). Uji Excel + uji layar (tahun 2028) ditambah; 4 mutan tertangkap.
+- Dicatat untuk keputusan user (tidak diubah): bila ada bulan A9 (berkas bank ada, daftar Pembayaran belum ada), jumlah tersalurnya ikut pembilang persen tahunan tetapi tidak punya usulan di penyebut, sehingga persen JUMLAH bisa terlalu tinggi. Bulan itu ditandai merah (A9) dan baris bulannya sendiri menampilkan "-" untuk persen.

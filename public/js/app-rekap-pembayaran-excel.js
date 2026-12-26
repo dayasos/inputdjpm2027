@@ -11,7 +11,7 @@
 (function (global) {
   'use strict';
 
-  var TAHUN = 2027;
+  var TAHUN = 2027;   // diganti tahun dari jawaban server (d.tahun) saat susun(); server memakai TAHUN_AKTIF
   var WARNA_HEADER = 'FFEDE9FE';   // violet muda (sama dengan tab Rekap)
   var WARNA_JUMLAH = 'FFF5F3FF';
   var WARNA_PERIKSA = 'FFFDE2E2';
@@ -372,6 +372,7 @@
    */
   function susun(d) {
     return muatExcelJS().then(function (ExcelJS) {
+      TAHUN = Number(d.tahun) > 0 ? Number(d.tahun) : 2027;
       var wb = new ExcelJS.Workbook();
       wb.creator = 'DJPM 2027';
       wb.created = new Date();

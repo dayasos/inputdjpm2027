@@ -194,6 +194,17 @@ test("Persen dihitung KALI-DULU di Excel, sama dengan layar: 81.300.000 / 100.00
   assert.equal(hitung(wl, rumus(wl, 6, 18)), 0.813);
 });
 
+test("Tahun mengikuti jawaban server (TAHUN_AKTIF bisa 2028): kop, kaki halaman, dan nama berkas; tanpa tahun = 2027", async () => {
+  const d = { ...DATA, tahun: 2028 };
+  const wb = await bacaBalik(d);
+  for (const ws of wb.worksheets) assert.match(teks(ws, 2, 1), /^TAHUN 2028/, ws.name);
+  assert.equal(X.namaBerkas(), "Rekap Pembayaran DJPM 2028.xlsx");
+  assert.match(wb.worksheets[0].headerFooter.oddFooter, /DJPM 2028/);
+  const wb2 = await bacaBalik(DATA);   // tanpa tahun: kembali 2027, tidak terbawa dari penyusunan sebelumnya
+  assert.match(teks(wb2.worksheets[0], 2, 1), /^TAHUN 2027/);
+  assert.equal(X.namaBerkas(), "Rekap Pembayaran DJPM 2027.xlsx");
+});
+
 test("Lebar kolom diatur (kolom Status lebar, kolom angka cukup untuk ribuan) agar terbaca dan tercetak rapi", async () => {
   const wb = await bacaBalik();
   const r = wb.getWorksheet("Rekap Tahunan");

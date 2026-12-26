@@ -20,6 +20,7 @@ let peran = "UTAMA";
 const CORS = [{ name: "Access-Control-Allow-Origin", value: "*" }, { name: "Access-Control-Allow-Headers", value: "*" }, { name: "Access-Control-Allow-Methods", value: "*" }];
 
 // ---- server tiruan: masukan karangan -> susunRekap ASLI (sama dengan yang dijalankan server)
+let tahunMock = 2027;      // tahun yang dikirim server tiruan (TAHUN_AKTIF di server asli)
 let skenario = "normal";   // normal | kosong | galat
 let versi = 1;
 let febTambah = false;      // menambah layanan USTADZ di Februari (untuk menguji rincian ikut diperbarui saat Muat ulang)             // versi 2 menambah satu bulan berdata (untuk menguji jawaban basi)
@@ -63,7 +64,7 @@ function jawab(a, argsMentah) {
   panggilan.push({ a, args });
   if (skenario === "galat") return { sukses: false, pesan: "Terjadi kesalahan saat menyusun rekap pembayaran. Silakan coba lagi." };
   const [bulan, tag] = args;
-  const h = { sukses: true, tahun: 2027, tag: tag ?? null, ...susunRekap(masukan(), String(bulan || "")) };
+  const h = { sukses: true, tahun: tahunMock, tag: tag ?? null, ...susunRekap(masukan(), String(bulan || "")) };
   h.perhatian = h.perhatian.map((p) => (p.kode === "A6" ? { ...p, pesan: p.pesan + " <img src=x onerror=window.__kena=1>" } : p));
   return h;
 }
@@ -155,6 +156,17 @@ try {
   cek("  subjudul halaman sesuai tab Rekap", /Rekapitulasi pembayaran DJPM dan iuran BPJS TK/.test(await teks("#panel-tools > div:first-child p")), await teks("#panel-tools > div:first-child p"));
   cek("  judul resmi + posisi data tampil", /REKAPITULASI PEMBAYARAN DANA JASA PELAYANAN MASYARAKAT \(DJPM\) KOTA MEDAN|Rekapitulasi Pembayaran Dana Jasa Pelayanan Masyarakat \(DJPM\) Kota Medan/i.test(await isi()) && /Posisi data: .*WIB/.test(await isi()), await isi());
   await foto("rekap_desktop.png");
+
+  // ---- tahun mengikuti server (TAHUN_AKTIF), bukan angka tetap di layar
+  cek("Tahun di judul = 2027 (dari server)", /Tahun 2027/.test(await js("document.querySelector('#rekap-isi').textContent")));
+  tahunMock = 2028;
+  await klik("#rekap-muat-ulang");
+  await tungguSampai("/Tahun 2028/.test(document.querySelector('#rekap-isi').textContent)", "tahun 2028 tampil");
+  cek("Tahun di judul mengikuti jawaban server (2028), bukan angka tetap", !/Tahun 2027/.test(await js("document.querySelector('#rekap-isi').textContent")));
+  tahunMock = 2027;
+  await klik("#rekap-muat-ulang");
+  await tungguSampai("/Tahun 2027/.test(document.querySelector('#rekap-isi').textContent)", "tahun 2027 kembali");
+  panggilan.splice(-2);   // dua muat ulang di atas bukan bagian dari hitungan permintaan uji-uji sesudahnya
 
   const feb = await baris(0, "Februari"), jan = await baris(0, "Januari"), mar = await baris(0, "Maret"), apr = await baris(0, "April"), jml = await baris(0, "JUMLAH");
   cek("Tabel A: 12 bulan + baris JUMLAH", await js("document.querySelectorAll('#rekap-isi table')[0].querySelectorAll('tbody tr').length") === 13);

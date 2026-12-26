@@ -382,7 +382,8 @@
     var kepala = buat('div', 'flex flex-wrap items-start justify-between gap-3 mb-4');
     var kiri = buat('div', '');
     kiri.appendChild(buat('h2', 'text-base font-extrabold text-slate-900 uppercase tracking-wide', 'Rekapitulasi Pembayaran Dana Jasa Pelayanan Masyarakat (DJPM) Kota Medan'));
-    kiri.appendChild(buat('p', 'text-xs text-slate-500 mt-0.5', 'Tahun ' + TAHUN));
+    el.tahun = buat('p', 'text-xs text-slate-500 mt-0.5', 'Tahun ' + TAHUN);
+    kiri.appendChild(el.tahun);
     el.posisi = buat('p', 'text-xs text-slate-500', '');
     kiri.appendChild(el.posisi);
     kepala.appendChild(kiri);
@@ -406,6 +407,7 @@
   function gambar() {
     if (!el.isi) return;
     el.isi.textContent = '';
+    if (el.tahun) el.tahun.textContent = 'Tahun ' + TAHUN;
     if (el.posisi) el.posisi.textContent = diambilPada ? 'Posisi data: ' + waktuIndo(diambilPada) : '';
     if (!data) { el.isi.appendChild(kerangka()); panelRincian(); return; }
     var kosongTotal = data.bulanBerdata === 0 && !data.jumlah.bpjs.potongan && !data.jumlah.bpjs.tagihan;
@@ -453,6 +455,7 @@
         return;
       }
       data = h;
+      if (Number(h.tahun) > 0) TAHUN = Number(h.tahun);   // tahun mengikuti server (TAHUN_AKTIF), bukan angka tetap
       diambilPada = new Date().toISOString();
       if (el.unduh && !unduhSibuk) { el.unduh.disabled = false; el.unduh.classList.remove('opacity-60'); }
       // Rincian diperbarui hanya bila pengguna tidak membuka/menutup rincian lain selama menunggu.
