@@ -685,6 +685,9 @@ test("R0 pratinjau & simpan: baris berekening kas = RETUR (bukan TIDAK DITEMUKAN
   // ambil: baris RETUR ikut apa adanya
   const a = await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL);
   assert.deepEqual(a.baris.map((b) => b.hasil), ["COCOK", "COCOK", "RETUR"]);
+  assert.deepEqual(a.retur, { baris: 1, orang: 4, rupiah: 1600000, bulat: true });
+  assert.equal(a.baris[2].keterangan, "retur ke kas Dinsos: 4 orang");
+  assert.equal(a.baris[0].keterangan, undefined, "baris lain tidak diberi keterangan");
   // menghapus rekening kas TIDAK mengubah realisasi yang sudah tersimpan (salinan beku)
   await S.hapusRekeningKasRealisasi("utama", KAS);
   assert.deepEqual((await S.ambilRealisasiDjpm("utama", "OKTOBER", BILAL)).baris.map((b) => b.hasil), ["COCOK", "COCOK", "RETUR"]);

@@ -251,3 +251,16 @@ dan status retur per nama (D4) ikut dikerjakan di R0. K1-K8 tab Rekap belum dija
   tanpa nama, dan total di layar tidak menghitungnya). Baris RETUR HANYA muncul setelah rekening kas disetel, dan rekening kas hanya bisa disetel
   lewat layar R0-b. Jadi: migrasi + api R0-a aman tayang lebih dulu selama tabel realisasi_rekening_kas kosong; JANGAN menyetel rekening kas
   (lewat SQL atau cara lain) sebelum R0-b/R0-c tayang.
+
+### 10.7 R0-b (layar Realisasi DJPM) - selesai lokal 2026-12-26
+- `app-realisasi-djpm.js`: baris RETUR berlatar sky (bukan merah), kotak "Retur (rek. Dinsos) N orang · Rp", total terbaca ikut retur, peringatan retur (+ "BUKAN kelipatan nominal" dan PERIKSA bila kas = rekening penerima), petunjuk "isi Rekening Kas Dinsos" bila ada TIDAK DITEMUKAN dan kas kosong.
+- Daftar tersimpan: kolom Retur. Rekap: kolom Retur + Pemeriksaan (✓ sesuai / ✓ selisih = retur / ⚠ belum terjelaskan, "-" bila belum diimport atau daftar Pembayaran belum ada). Rincian: kolom Status Retur (D4).
+- Kartu baru "Rekening Kas Dinsos": daftar, tambah (10-20 digit), hapus (dengan konfirmasi), maksimal 5; mengubah kas membuang pratinjau yang sedang tampil.
+- Server: `keteranganRetur` + `ambilRealisasiDjpm` mengembalikan `retur` dan keterangan baris RETUR.
+- Uji: layar 95+ cek lulus; mutasi layar 19 mutan (5 lolos awal -> 4 ditutup dengan uji baru; 1 setara karena penjaga `generasi`); server 38/38; suite penuh hanya 2 gagal lama (bergantung tanggal) + 1 uji waktu sandi yang lulus bila dijalankan sendiri.
+- Tinjauan mendalam 2026-12-26 (perbaikan):
+  - Pemeriksaan rekap: jumlah bisa pas padahal orangnya berbeda (1 diusulkan tidak cair + 1 cair tanpa usulan). Kini ✓ hanya bila orangnya juga cocok; selain itu "◐ jumlah sesuai, tetapi orangnya berbeda: lihat Rincian" (atau "retur bukan kelipatan nominal").
+  - Status Retur (D4): penerima yang dibayar di berkas layanan lain kini "Bukan retur: dibayar di berkas layanan lain", bukan "periksa".
+  - Rekening kas: satu ubahan pada satu waktu (jawaban server tidak bisa tertukar urutannya); "Muat ulang" ikut memuat ulang daftar kas.
+  - Server `ambilRealisasiDjpm`: keterangan RETUR dipasang di objek baris (tipe TS benar). Lihat tersimpan tidak menampilkan tanda PERIKSA (hanya diketahui saat dicocokkan).
+- Berikutnya: R0-c (Excel Bukti Salur + Rekap harus mengenal RETUR). JANGAN rilis R0-b tanpa R0-c, dan kas jangan disetel sebelum frontend tayang.

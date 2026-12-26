@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { cocokkanRealisasi, periksaMasukanRealisasi, ringkasanRealisasi } from "../../../supabase/functions/api/_shared/realisasiCocok.ts";
+import { cocokkanRealisasi, periksaMasukanRealisasi, ringkasanRealisasi, hitungRetur, keteranganRetur } from "../../../supabase/functions/api/_shared/realisasiCocok.ts";
 
 const CHROME = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const BASE = process.env.BASE_URL || "http://localhost:3123";
@@ -28,25 +28,44 @@ const USULAN = { "BILAL JENAZAH": [1, 2, 4], "IMAM MASJID": [3] }; // id penerim
 const USULAN_REK = [{ dataDetailId: null, nik: "9990000000009999", nama: "WARGA SEMBILAN", layanan: "BILAL JENAZAH", kecamatan: "MEDAN SELAYANG", kelurahan: "ASAM KUMBANG", nomorRekening: "99900000000009" }];
 const simpanan = new Map(); // "BULAN|LAYANAN" -> { kepala, baris }
 let usulanAda = true;
+let KAS = [];
+let bayarLain = false;   // R0 D4: WARGA DUA dibayar di berkas layanan lain   // rekening kas Dinsos yang disetel (R0): { nomorRekening, keterangan }
+const kasNomor = () => KAS.map((k) => k.nomorRekening);
+const returDari = (baris, layanan) => hitungRetur(layanan, baris.filter((b) => b.hasil === "RETUR").map((b) => b.jumlah));
+const kasBalas = (pesan) => ({ sukses: true, daftar: KAS.map((k) => ({ ...k, dibuatOleh: "petugas", dibuatAt: "2027-11-24T01:00:00Z" })), batas: 5, pesan });
 const lambat = new Map();
 function jawab(a, argsMentah) {
   const args = argsMentah.slice(1); // argumen pertama = token sesi
   if (a === "pulihkanSesi") return { sukses: true, token: "TOKEN-UJI", username: "petugas", role: peran, kecamatan: "", userId: "", profileBelumDiisi: false, profil: { namaLengkap: "UJI", nomorHp: "0800", jabatan: "Uji" } };
   if (a === "getMasterLayanan") return { kecamatan: ["IMAM MASJID"], kemenag: ["GURU MAGHRIB MENGAJI"] };
-  if (!/RealisasiDjpm$/.test(a)) return { sukses: true };
+  if (!/(RealisasiDjpm|RekeningKasRealisasi)$/.test(a)) return { sukses: true };
   panggilan.push({ a, args });
   const [bulan, layanan] = args;
+  if (a === "daftarRekeningKasRealisasi") return kasBalas();
+  if (a === "simpanRekeningKasRealisasi") {
+    const nomor = String(args[0]).replace(/[\s.-]/g, "");
+    if (!/^[0-9]{10,20}$/.test(nomor)) return { sukses: false, pesan: "Nomor rekening harus 10-20 digit angka." };
+    if (MASTER.some((c) => c.nomorRekening === nomor)) return { sukses: false, pesan: "Nomor rekening ini terdaftar sebagai rekening penerima, jadi tidak bisa dijadikan rekening kas Dinsos." };
+    if (KAS.length >= 5 && !kasNomor().includes(nomor)) return { sukses: false, pesan: "Rekening kas maksimal 5. Hapus yang tidak dipakai dulu." };
+    const ada = KAS.find((k) => k.nomorRekening === nomor);
+    if (ada) ada.keterangan = String(args[1] || ""); else KAS.push({ nomorRekening: nomor, keterangan: String(args[1] || "") });
+    return kasBalas(ada ? "Keterangan rekening kas diperbarui." : "Rekening kas ditambahkan.");
+  }
+  if (a === "hapusRekeningKasRealisasi") {
+    const n = KAS.length; KAS = KAS.filter((k) => k.nomorRekening !== args[0]);
+    return n === KAS.length ? { sukses: false, pesan: "Rekening kas tidak ditemukan." } : kasBalas("Rekening kas dihapus.");
+  }
   if (a === "pratinjauRealisasiDjpm") {
     const m = periksaMasukanRealisasi(args[2], args[3]); if (m.pesan) return { sukses: false, pesan: m.pesan };
-    const baris = cocokkanRealisasi(m.daftar, MASTER, layanan, usulanAda ? USULAN_REK : []);
+    const baris = cocokkanRealisasi(m.daftar, MASTER, layanan, usulanAda ? USULAN_REK : [], kasNomor());
     const k = simpanan.get(bulan + "|" + layanan);
-    return { sukses: true, tahun: 2027, bulan, layanan, baris, ringkasan: ringkasanRealisasi(baris, m.totalBerkas), sudahAda: k ? k.kepala : null, daftarPembayaranAda: usulanAda };
+    return { sukses: true, tahun: 2027, bulan, layanan, baris, ringkasan: ringkasanRealisasi(baris, m.totalBerkas, layanan), sudahAda: k ? k.kepala : null, daftarPembayaranAda: usulanAda };
   }
   if (a === "simpanRealisasiDjpm") {
     const [, , tanggal, nama, daftar, total, ganti] = args;
     const m = periksaMasukanRealisasi(daftar, total); if (m.pesan) return { sukses: false, pesan: m.pesan };
-    const baris = cocokkanRealisasi(m.daftar, MASTER, layanan, usulanAda ? USULAN_REK : []);
-    const r = ringkasanRealisasi(baris, m.totalBerkas);
+    const baris = cocokkanRealisasi(m.daftar, MASTER, layanan, usulanAda ? USULAN_REK : [], kasNomor());
+    const r = ringkasanRealisasi(baris, m.totalBerkas, layanan);
     if (m.totalBerkas !== null && m.totalBerkas !== r.totalTerbaca) return { sukses: false, pesan: "Jumlah yang terbaca tidak sama dengan total di berkas." };
     const kunci = bulan + "|" + layanan;
     const ada = simpanan.get(kunci);
@@ -59,12 +78,12 @@ function jawab(a, argsMentah) {
     const daftar = [...simpanan].filter(([k]) => k.startsWith(bulan + "|")).map(([k, v]) => ({
       layanan: k.split("|")[1], namaBerkas: v.kepala.namaBerkas, tanggalCair: v.kepala.tanggalCair, dibuatOleh: "petugas", dibuatAt: v.kepala.dibuatAt, jumlahBaris: v.kepala.jumlahBaris,
       totalTerbaca: v.kepala.totalTerbaca, totalBerkas: v.kepala.totalBerkas, penerima: v.ringkasan.penerima, cocok: v.ringkasan.cocok.orang, layananBerbeda: v.ringkasan.layananBerbeda.orang,
-      tidakDitemukan: v.ringkasan.tidakDitemukan, bedaTarif: v.ringkasan.bedaTarif, gandaDiBerkas: v.ringkasan.gandaDiBerkas }));
+      tidakDitemukan: v.ringkasan.tidakDitemukan, bedaTarif: v.ringkasan.bedaTarif, gandaDiBerkas: v.ringkasan.gandaDiBerkas, retur: returDari(v.baris, k.split("|")[1]) }));
     return { sukses: true, tahun: 2027, bulan, daftar, layananData: LAYANAN };
   }
   if (a === "ambilRealisasiDjpm") {
     const v = simpanan.get(bulan + "|" + layanan);
-    return v ? { sukses: true, tahun: 2027, bulan, layanan, kepala: v.kepala, baris: v.baris } : { sukses: false, pesan: "belum ada" };
+    return v ? { sukses: true, tahun: 2027, bulan, layanan, kepala: v.kepala, baris: v.baris.map((b) => b.hasil === "RETUR" ? { ...b, keterangan: keteranganRetur(layanan, b.jumlah).keterangan } : b), retur: returDari(v.baris, layanan) } : { sukses: false, pesan: "belum ada" };
   }
   if (a === "hapusRealisasiDjpm") { const ada = simpanan.delete(bulan + "|" + layanan); return { sukses: ada, pesan: ada ? "Realisasi " + layanan + " bulan " + bulan + " dihapus." : "tidak ditemukan" }; }
   if (a === "rekapRealisasiDjpm") {
@@ -73,14 +92,16 @@ function jawab(a, argsMentah) {
     const layananRekap = LAYANAN.map((l) => {
       const u = usulanAda ? (USULAN[l] || []) : [];
       const v = simpanan.get(bulan + "|" + l);
-      const real = v ? v.baris.filter((b) => b.hasil !== "TIDAK DITEMUKAN") : [];
+      const real = v ? v.baris.filter((b) => b.hasil === "COCOK" || b.hasil === "LAYANAN BERBEDA") : [];
       const uOrang = u.map((i) => nikMaster(i) || { id: i, nik: "99900000000" + String(i).padStart(5, "0"), nama: "WARGA " + i, kecamatan: "K", kelurahan: "L" });
       const belum = uOrang.filter((o) => !real.some((b) => b.nik === o.nik));
       const tanpa = real.filter((b) => !uOrang.some((o) => o.nik === b.nik));
       const o = { layanan: l, sudahImport: !!v, usulan: { orang: u.length, rupiah: u.length * 400000 }, realisasi: { orang: real.length, rupiah: real.reduce((s, b) => s + b.jumlah, 0) },
         tidakDitemukan: v ? v.ringkasan.tidakDitemukan : { orang: 0, rupiah: 0 }, diusulkanTidakTerealisasi: belum.length, terealisasiTidakDiusulkan: tanpa.length };
       o.selisih = { orang: o.realisasi.orang - o.usulan.orang, rupiah: o.realisasi.rupiah - o.usulan.rupiah };
-      if (l === rinci) { o.daftarDiusulkanTidakTerealisasi = belum.map((x) => ({ nik: x.nik, nama: x.nama, kecamatan: x.kecamatan, kelurahan: x.kelurahan, jumlah: 400000, dibayarDi: [] })); o.daftarTerealisasiTidakDiusulkan = tanpa.map((b) => ({ nik: b.nik, nama: b.nama, kecamatan: b.kecamatan, kelurahan: b.kelurahan, jumlah: b.jumlah })); }
+      o.retur = v ? returDari(v.baris, l) : { baris: 0, orang: 0, rupiah: 0, bulat: true };
+      o.sisaTanpaPenjelasan = { orang: o.usulan.orang - o.realisasi.orang - o.retur.orang, rupiah: o.usulan.rupiah - o.realisasi.rupiah - o.retur.rupiah };
+      if (l === rinci) { o.daftarDiusulkanTidakTerealisasi = belum.map((x) => ({ nik: x.nik, nama: x.nama, kecamatan: x.kecamatan, kelurahan: x.kelurahan, jumlah: 400000, dibayarDi: bayarLain && x.id === 2 ? ["IMAM MASJID"] : [], retur: x.id === 4 ? { dataRetur: true, laporan: "SUDAH DIBAYARKAN" } : { dataRetur: false, laporan: null } })); o.daftarTerealisasiTidakDiusulkan = tanpa.map((b) => ({ nik: b.nik, nama: b.nama, kecamatan: b.kecamatan, kelurahan: b.kelurahan, jumlah: b.jumlah })); }
       return o;
     });
     return { sukses: true, tahun: 2027, bulan, daftarPembayaranAda: usulanAda, daftarPembayaranPer: usulanAda ? "2027-11-02T03:04:00Z" : null, layanan: layananRekap };
@@ -192,6 +213,7 @@ try {
   cek("  kartu import: bulan, layanan (dari server), tanggal cair, berkas, Proses, Reset", await tampil("realisasi-bulan") && await tampil("realisasi-layanan") && await tampil("realisasi-tanggal") && await tampil("realisasi-berkas") && await tampil("realisasi-proses") && await tampil("realisasi-reset") && (await js("[...document.getElementById('realisasi-layanan').options].map((o) => o.value).join('|')")) === "|BILAL JENAZAH|IMAM MASJID");
   cek("  daftar tersimpan menampilkan SEMUA layanan sebagai 'belum diimport'", /BILAL JENAZAH belum diimport/.test(await barisTeks("#realisasi-daftar")) && /IMAM MASJID belum diimport/.test(await barisTeks("#realisasi-daftar")), await barisTeks("#realisasi-daftar"));
   cek("  rekap bulan: tabel dengan usulan dan 'belum diimport'", /Usulan/.test(await barisTeks("#realisasi-rekap")) && /BILAL JENAZAH \(belum diimport\)/.test(await barisTeks("#realisasi-rekap")), await barisTeks("#realisasi-rekap"));
+  cek("  belum diimport: sel 'belum diimport' selebar kolom tabel; kolom Pemeriksaan rekap '-' (tidak ada yang diperiksa)", (await js("[...document.querySelectorAll('#realisasi-daftar td[colspan]')].every((td) => td.colSpan + 1 === document.querySelectorAll('#realisasi-daftar th').length) && document.querySelectorAll('#realisasi-daftar td[colspan]').length > 0")) && (await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')].map((c) => c.textContent).join('|')")) === "-|-", await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')].map((c) => c.textContent).join('|')"));
   cek("  'Realisasi DJPM' dimuat sekali (modul, bukan ganda)", (await js("document.querySelectorAll('#realisasi-proses').length")) === 1 && (await js("document.querySelectorAll('script[src*=\"app-realisasi-djpm\"]').length")) === 1);
   await foto("djpm_realisasi_kosong.png");
 
@@ -236,7 +258,7 @@ try {
   await tungguSampai("/tersimpan/.test(document.getElementById('toast-container').textContent)", "toast berhasil simpan");
   await tidur(600);
   cek("Simpan: permintaan membawa bulan, layanan, tanggal, nama berkas, 4 baris, total, tanpa 'ganti'", (() => { const p = panggilan.filter((x) => x.a === "simpanRealisasiDjpm")[0]; return !!p && p.args[0] === "OKTOBER" && p.args[1] === "BILAL JENAZAH" && p.args[2] === "2027-11-23" && /Bilal Jenazah\.xlsx$/.test(p.args[3]) && p.args[4].length === 4 && p.args[5] === 2700000 && p.args[6] !== true && Object.keys(p.args[4][0]).sort().join() === "jumlah,nama,rekening"; })(), JSON.stringify(panggilan.filter((x) => x.a === "simpanRealisasiDjpm").map((p) => p.args.slice(0, 4))));
-  cek("  sukses: formulir dikosongkan, pratinjau hilang, daftar tersimpan menampilkan Bilal (2 cocok + 1 berbeda = 3 orang, Rp1.100.000)", !(await tampil("realisasi-hasil")) && (await js("document.getElementById('realisasi-berkas').value")) === "" && (await js("document.getElementById('realisasi-layanan').value")) === "" && /BILAL JENAZAH 3 Rp 1\.100\.000 1 \/ Rp 1\.600\.000/.test(await barisTeks("#realisasi-daftar")), await barisTeks("#realisasi-daftar"));
+  cek("  sukses: formulir dikosongkan, pratinjau hilang, daftar tersimpan menampilkan Bilal (2 cocok + 1 berbeda = 3 orang, Rp1.100.000)", !(await tampil("realisasi-hasil")) && (await js("document.getElementById('realisasi-berkas').value")) === "" && (await js("document.getElementById('realisasi-layanan').value")) === "" && /BILAL JENAZAH 3 Rp 1\.100\.000 - 1 \/ Rp 1\.600\.000/.test(await barisTeks("#realisasi-daftar")), await barisTeks("#realisasi-daftar"));
   cek("  tanggal cair tampil dd-mm-yyyy", /23-11-2027/.test(await barisTeks("#realisasi-daftar")));
   cek("  rekap menyebut waktu daftar Pembayaran yang dipakai (WIB)", /Usulan = daftar Pembayaran DJPM per 2 Nov 2027,? 10[.:]04/.test(await teks("#realisasi-rekap")), await teks("#realisasi-rekap"));
   cek("  rekap: realisasi Bilal 3 orang, selisih terhadap usulan, rincian tersedia", /BILAL JENAZAH.*3 \/ Rp 1\.100\.000/.test(await barisTeks("#realisasi-rekap")) && !!(await js("[...document.querySelectorAll('#realisasi-rekap button')].find((b) => b.textContent.trim() === 'Rincian')")), await barisTeks("#realisasi-rekap"));
@@ -355,6 +377,123 @@ try {
   cek("  peringatan menyebut 1 baris dikenali dari daftar Pembayaran bulan itu", /1 baris rekeningnya tidak ada lagi di data penerima sekarang .* dikenali dari daftar Pembayaran DJPM bulan OKTOBER/.test(await js("document.getElementById('realisasi-hasil').textContent")));
   await klik("#realisasi-saring"); await tidur(200);
   cek("  saringan 'perlu diperiksa' memuat baris itu (dan menyembunyikan baris COCOK biasa)", (await js("document.querySelectorAll('#realisasi-isi tr').length")) === 1 && /WARGA SEMBILAN/.test(await teks("#realisasi-isi")));
+  await klik("#realisasi-reset"); await tidur(300);
+
+  // ---- R0: Rekening Kas Dinsos (retur)
+  const bersihToast = () => js("document.getElementById('toast-container').textContent = ''; true");
+  const isiKas = (nomor, ket) => js(`document.getElementById('realisasi-kas-nomor').value = ${JSON.stringify(nomor)}; document.getElementById('realisasi-kas-ket').value = ${JSON.stringify(ket)}; true`);
+  cek("R0 kas: kartu 'Rekening Kas Dinsos' tampil dengan penjelasan, daftar kosong, tombol Tambah aktif", await tampil("realisasi-kas") && /Rekening Kas Dinsos/.test(await teks("#realisasi-kas")) && /Belum ada rekening kas/.test(await teks("#realisasi-kas-daftar")) && await js("!document.getElementById('realisasi-kas-tambah').disabled"), await teks("#realisasi-kas"));
+  cek("  daftar kas dimuat sekali saat layar dibuka", aksiDipanggil("daftarRekeningKasRealisasi") >= 1);
+  await atur("realisasi-bulan", "OKTOBER");
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await pilihBerkas({ baris: BERKAS, total: TOTAL_BENAR });
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await proses();
+  cek("R0 tanpa rekening kas: baris Dinsos = TIDAK DITEMUKAN, ada petunjuk 'isi Rekening Kas Dinsos', tanpa kotak Retur", (await js("[...document.querySelectorAll('#realisasi-isi tr')].map((tr) => tr.children[4].textContent).join('|')")) === "COCOK|COCOK|LAYANAN BERBEDA|TIDAK DITEMUKAN" && /isi "Rekening Kas Dinsos"/.test(await js("document.getElementById('realisasi-hasil').textContent")) && !(await tampil("realisasi-retur")));
+  // validasi sisi layar + penolakan server
+  await bersihToast(); await isiKas("123", "");
+  const sebelumKas = aksiDipanggil("simpanRekeningKasRealisasi");
+  await klik("#realisasi-kas-tambah");
+  cek("R0 kas: nomor bukan 10-20 digit ditolak di layar (pesan, tanpa permintaan)", /10-20 digit/.test(await teks("#toast-container")) && aksiDipanggil("simpanRekeningKasRealisasi") === sebelumKas, await teks("#toast-container"));
+  await bersihToast(); await isiKas("99900000000001", "");
+  await klik("#realisasi-kas-tambah");
+  await tungguSampai("/rekening penerima/.test(document.getElementById('toast-container').textContent)", "server menolak rekening penerima");
+  cek("R0 kas: rekening milik penerima ditolak server (pesan tampil, daftar tetap kosong, pratinjau tetap ada)", /Belum ada rekening kas/.test(await teks("#realisasi-kas-daftar")) && await tampil("realisasi-hasil"));
+  // tambah yang benar
+  await bersihToast(); await isiKas("1000 1020 2278.84", "Kas Dinsos uji");
+  await klik("#realisasi-kas-tambah");
+  await tungguSampai("/ditambahkan/.test(document.getElementById('toast-container').textContent)", "kas ditambahkan");
+  await tidur(300);
+  cek("R0 kas: tersimpan, tampil di daftar (nomor dirapikan) + keterangan, kolom diosongkan", /10001020227884/.test(await teks("#realisasi-kas-daftar")) && /Kas Dinsos uji/.test(await teks("#realisasi-kas-daftar")) && (await js("document.getElementById('realisasi-kas-nomor').value")) === "" && KAS.length === 1, await teks("#realisasi-kas-daftar"));
+  cek("  pratinjau lama DIBUANG (pencocokan harus diulang dengan pengaturan baru) + pesan", !(await tampil("realisasi-hasil")) && /Klik Proses lagi/.test(await teks("#toast-container")), await teks("#toast-container"));
+  await pilihBerkas({ baris: BERKAS, total: TOTAL_BENAR });
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await proses();
+  const kotakRetur = await teks("#realisasi-retur");
+  cek("R0 dengan kas: baris Dinsos = RETUR; kotak 'Retur (rek. Dinsos) 4 orang Rp1.600.000'; Tidak ditemukan jadi 0", (await js("[...document.querySelectorAll('#realisasi-isi tr')].map((tr) => tr.children[4].textContent).join('|')")) === "COCOK|COCOK|LAYANAN BERBEDA|RETUR" && /Retur \(rek\. Dinsos\) ?4 orang · Rp 1\.600\.000/.test(kotakRetur) && /Tidak ditemukan ?0 baris · Rp 0/.test(await teks("#realisasi-ringkasan")), kotakRetur + " | " + await teks("#realisasi-ringkasan"));
+  cek("  total terbaca (termasuk retur) = total berkas: kotak hijau, Simpan aktif", /Total sama/.test(await teks("#realisasi-total")) && await js("!document.getElementById('realisasi-simpan').disabled"), await teks("#realisasi-total"));
+  cek("  baris RETUR berlatar sky dengan keterangan 'retur ke kas Dinsos: 4 orang' (bukan merah)", (await js("(() => { const tr = document.querySelectorAll('#realisasi-isi tr')[3]; return tr.className + ' || ' + tr.textContent; })()")).includes("bg-sky-50") && /retur ke kas Dinsos: 4 orang/.test(await teks("#realisasi-isi")) && !/rose|red/.test(await js("document.querySelectorAll('#realisasi-isi tr')[3].className")), await js("document.querySelectorAll('#realisasi-isi tr')[3].className"));
+  cek("  peringatan menyebut retur 4 orang dan TIDAK menyebut petunjuk isi kas", /4 orang retur \(Rp 1\.600\.000\)/.test(await js("document.getElementById('realisasi-hasil').textContent")) && !/isi "Rekening Kas Dinsos"/.test(await js("document.getElementById('realisasi-hasil').textContent")));
+  await klik("#realisasi-saring");
+  cek("  'Perlu diperiksa' tidak menyertakan baris RETUR (baris 2 nama beda + baris LAYANAN BERBEDA saja)", (await js("document.querySelectorAll('#realisasi-isi tr').length")) === 2 && /WARGA TIGA/.test(await teks("#realisasi-isi")) && !/RETUR/.test(await js("[...document.querySelectorAll('#realisasi-isi tr')].map((tr) => tr.children[4].textContent).join('|')")), String(await js("document.querySelectorAll('#realisasi-isi tr').length")));
+  await klik("#realisasi-saring");
+  await foto("djpm_realisasi_retur.png");
+  await atur("realisasi-tanggal", "2027-11-23");
+  await klik("#realisasi-simpan");
+  await tungguSampai("/tersimpan/.test(document.getElementById('toast-container').textContent)", "toast simpan retur");
+  await tidur(700);
+  cek("R0 simpan: daftar tersimpan menampilkan kolom Retur '4 orang / Rp 1.600.000' dan penerima hanya 3 orang Rp1.100.000", /BILAL JENAZAH 3 Rp 1\.100\.000 4 orang \/ Rp 1\.600\.000/.test(await barisTeks("#realisasi-daftar")), await barisTeks("#realisasi-daftar"));
+  cek("  rekap: kolom Retur '4 / Rp 1.600.000' dan Pemeriksaan memberi peringatan (usulan - realisasi - retur tidak nol)", /BILAL JENAZAH.*4 \/ Rp 1\.600\.000/.test(await barisTeks("#realisasi-rekap")) && /⚠.*belum terjelaskan/.test(await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent")), await barisTeks("#realisasi-rekap"));
+  await klikTombolTeks("#realisasi-daftar", "Lihat");
+  await tungguSampai("/Tersimpan - BILAL JENAZAH/.test(document.getElementById('realisasi-hasil').textContent)", "lihat tersimpan retur");
+  cek("  Lihat tersimpan: baris RETUR utuh, ada kotak Retur 4 orang, keterangan dari server", (await js("[...document.querySelectorAll('#realisasi-isi tr')].map((tr) => tr.children[4].textContent).join('|')")) === "COCOK|COCOK|LAYANAN BERBEDA|RETUR" && /4 orang · Rp 1\.600\.000/.test(await teks("#realisasi-retur")) && /retur ke kas Dinsos: 4 orang/.test(await teks("#realisasi-isi")), await teks("#realisasi-retur"));
+  // skenario sisa nol: usulan 3 orang (1.200.000) = 1 penerima 400.000 + 2 orang retur 800.000... diganti oleh berkas baru
+  await pilihBerkas({ baris: [["99900000000001", "WARGA SATU", "400,000.00"], ["10001020227884", "DINSOS MEDAN/RETUR 2 REK", "800,000.00"]], total: "1,200,000.00" });
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await proses();
+  cek("R0 retur 2 orang: kotak Retur 2 orang Rp800.000, tanpa peringatan 'BUKAN kelipatan'", /2 orang · Rp 800\.000/.test(await teks("#realisasi-retur")) && !/BUKAN kelipatan/.test(await js("document.getElementById('realisasi-hasil').textContent")), await teks("#realisasi-retur"));
+  await atur("realisasi-tanggal", "2027-11-24");
+  await klik("#realisasi-simpan"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1200);
+  cek("  setelah diganti: Pemeriksaan rekap '✓ selisih = retur (2 orang)' (usulan 3 = realisasi 1 + retur 2)", /✓ selisih = retur \(2 orang\)/.test(await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent")), await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')].map((c) => c.textContent).join(' | ')"));
+  await klikTombolTeks("#realisasi-rekap", "Rincian");
+  await tungguSampai("/Rincian BILAL JENAZAH/.test(document.getElementById('realisasi-rincian').textContent)", "rincian retur");
+  cek("  rincian D4: WARGA 4 'Retur: sudah dibayar ulang'; WARGA DUA 'Tidak ada di Data Retur: periksa'; ada catatan retur menurut berkas bank", /Retur: sudah dibayar ulang/.test(await teks("#realisasi-rincian")) && /Tidak ada di Data Retur: periksa/.test(await teks("#realisasi-rincian")) && /Retur menurut berkas bank: 2 orang/.test(await teks("#realisasi-rincian")), await teks("#realisasi-rincian"));
+  bayarLain = true;
+  await klikTombolTeks("#realisasi-rekap", "Rincian");
+  await tungguSampai("/dibayar di berkas IMAM MASJID/.test(document.getElementById('realisasi-rincian').textContent)", "rincian dibayar di layanan lain");
+  cek("  rincian D4: penerima yang dibayar di berkas layanan lain = 'Bukan retur: dibayar di berkas layanan lain' (bukan 'periksa')", /WARGA DUA.*Bukan retur: dibayar di berkas layanan lain/.test(await teks("#realisasi-rincian")) && !/Tidak ada di Data Retur: periksa/.test(await teks("#realisasi-rincian")), await teks("#realisasi-rincian"));
+  bayarLain = false;
+  // selisih rupiah walau jumlah orang pas: usulan 3 (Rp1.200.000) = 2 penerima Rp700.000 + 1 orang retur Rp400.000 -> sisa Rp100.000
+  await pilihBerkas({ baris: [["99900000000001", "WARGA SATU", "400,000.00"], ["99900000000003", "WARGA TIGA", "300,000.00"], ["10001020227884", "DINSOS MEDAN/RETUR 1 REK", "400,000.00"]], total: "1,100,000.00" });
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await proses();
+  await atur("realisasi-tanggal", "2027-11-24");
+  await klik("#realisasi-simpan"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1200);
+  cek("R0 rekap: jumlah orang pas tetapi rupiah beda Rp100.000 tetap diperingatkan (⚠), bukan ✓", /⚠.*Rp 100\.000.*belum terjelaskan/.test(await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent")) && !/✓/.test(await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent")), await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent"));
+  // jumlah pas tetapi orangnya berbeda: usulan SATU, DUA, 4 (3 orang) = SATU + SEMBILAN (tanpa usulan) + 1 orang retur -> ◐, bukan ✓
+  await pilihBerkas({ baris: [["99900000000001", "WARGA SATU", "400,000.00"], ["99900000000009", "WARGA SEMBILAN", "400,000.00"], ["10001020227884", "DINSOS MEDAN/RETUR 1 REK", "400,000.00"]], total: "1,200,000.00" });
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await proses();
+  await atur("realisasi-tanggal", "2027-11-24");
+  await klik("#realisasi-simpan"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1200);
+  cek("R0 rekap: jumlah orang & rupiah pas tetapi orangnya berbeda (1 cair tanpa usulan) = '◐ ... orangnya berbeda', bukan ✓", /◐ jumlah sesuai, tetapi orangnya berbeda/.test(await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent")) && !/✓/.test(await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent")), await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent"));
+  // satu ubahan kas pada satu waktu: klik Tambah dua kali cepat (server lambat) = satu permintaan + pesan tunggu
+  await bersihToast(); await isiKas("99900002000001", "");
+  lambat.set("simpanRekeningKasRealisasi", 1200);
+  const sebelumGanda = aksiDipanggil("simpanRekeningKasRealisasi");
+  await js("document.getElementById('realisasi-kas-tambah').click(); true");
+  await tidur(150);
+  await js("[...document.querySelectorAll('#realisasi-kas-daftar button')].forEach((b) => b.click()); true");
+  await tidur(1800);
+  cek("R0 kas: selama satu ubahan berjalan, Hapus ditolak dengan pesan tunggu (tanpa dialog, tanpa permintaan hapus)", aksiDipanggil("simpanRekeningKasRealisasi") === sebelumGanda + 1 && /belum selesai/.test(await teks("#toast-container")) && !(await dialogTampil()) && KAS.some((k) => k.nomorRekening === "99900002000001"), await teks("#toast-container"));
+  KAS = KAS.filter((k) => k.nomorRekening !== "99900002000001");
+  await klik("#realisasi-muat-ulang"); await tidur(600);
+  cek("  'Muat ulang' juga memuat ulang daftar rekening kas dari server", !/99900002000001/.test(await teks("#realisasi-kas-daftar")) && /10001020227884/.test(await teks("#realisasi-kas-daftar")), await teks("#realisasi-kas-daftar"));
+  // retur yang bukan kelipatan nominal (Bilal 400.000): peringatan + baris ikut 'perlu diperiksa'
+  await pilihBerkas({ baris: [["99900000000001", "WARGA SATU", "400,000.00"], ["10001020227884", "DINSOS MEDAN/RETUR", "500,000.00"]], total: "900,000.00" });
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await proses();
+  cek("R0 retur bukan kelipatan nominal: peringatan 'BUKAN kelipatan' dan baris RETUR ikut 'perlu diperiksa'", /BUKAN kelipatan/.test(await js("document.getElementById('realisasi-hasil').textContent")) && await (async () => { await klik("#realisasi-saring"); const ada = await js("[...document.querySelectorAll('#realisasi-isi tr')].map((tr) => tr.children[4].textContent).join('|')"); await klik("#realisasi-saring"); return ada === "RETUR"; })());
+  // rekening kas yang ternyata juga rekening penerima (mis. salah ketik / data berubah): ditandai PERIKSA dan ikut 'perlu diperiksa'
+  const kasAsli = KAS; KAS = [{ nomorRekening: "99900000000001", keterangan: "SALAH" }];
+  await pilihBerkas({ baris: [["99900000000001", "WARGA SATU", "400,000.00"], ["99900000000002", "WARGA DUA", "400,000.00"]], total: "800,000.00" });
+  await atur("realisasi-layanan", "BILAL JENAZAH");
+  await proses();
+  await klik("#realisasi-saring");
+  cek("R0 kas yang juga rekening penerima: peringatan PERIKSA di layar dan baris RETUR itu ikut 'perlu diperiksa'", /juga tercatat sebagai rekening penerima/.test(await js("document.getElementById('realisasi-hasil').textContent")) && (await js("[...document.querySelectorAll('#realisasi-isi tr')].map((tr) => tr.children[4].textContent).join('|')")) === "RETUR", await js("document.getElementById('realisasi-hasil').textContent"));
+  await klik("#realisasi-saring");
+  KAS = kasAsli;
+  await klik("#realisasi-reset"); await tidur(300);
+  // Excel Bukti Salur tidak boleh memuat baris RETUR sebagai penerima (R0-c); diuji terpisah di R0-c
+  // hapus kas
+  await bersihToast();
+  await klikTombolTeks("#realisasi-kas-daftar", "Hapus"); await tidur(500);
+  cek("R0 kas: Hapus meminta konfirmasi; Batal = tetap ada", await dialogTampil() && /Hapus rekening kas/.test(await teks("#modal-konfirm-judul")) && (await klik("#modal-konfirm-btn-batal")) && KAS.length === 1);
+  await klikTombolTeks("#realisasi-kas-daftar", "Hapus"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1000);
+  cek("  Ya: kas terhapus, daftar kembali kosong, realisasi tersimpan TIDAK berubah (Retur 1 orang tetap)", KAS.length === 0 && /Belum ada rekening kas/.test(await teks("#realisasi-kas-daftar")) && /BILAL JENAZAH 2 Rp 800\.000 1 orang \/ Rp 400\.000/.test(await barisTeks("#realisasi-daftar")), await barisTeks("#realisasi-daftar"));
+  // batas 5 rekening
+  for (let i = 0; i < 5; i++) { await isiKas("9990000100000" + i + "1", "uji " + i); await klik("#realisasi-kas-tambah"); await tungguSampai("document.querySelectorAll('#realisasi-kas-daftar .realisasi-kas-baris').length === " + (i + 1), "kas ke-" + (i + 1)); }
+  cek("R0 kas: sampai batas 5 rekening tombol Tambah dimatikan", KAS.length === 5 && await js("document.getElementById('realisasi-kas-tambah').disabled"), String(KAS.length));
   await klik("#realisasi-reset"); await tidur(300);
 
   // ---- tab Pembayaran tetap berfungsi

@@ -9,8 +9,8 @@
   var TAHUN = 2027;
   var BULAN = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
   var JUDUL_KOLOM = ['NO', 'NAMA DI BANK', 'NO. REKENING', 'JUMLAH', 'HASIL', 'NAMA REKENING DI DATA ' + TAHUN, 'NIK', 'LAYANAN', 'KECAMATAN', 'KELURAHAN'];
-  var LATAR = { 'LAYANAN BERBEDA': 'bg-amber-50', 'TIDAK DITEMUKAN': 'bg-rose-50' };
-  var TEKS_HASIL = { 'COCOK': 'text-emerald-700', 'LAYANAN BERBEDA': 'text-amber-700', 'TIDAK DITEMUKAN': 'text-rose-700' };
+  var LATAR = { 'LAYANAN BERBEDA': 'bg-amber-50', 'TIDAK DITEMUKAN': 'bg-rose-50', 'RETUR': 'bg-sky-50' };
+  var TEKS_HASIL = { 'COCOK': 'text-emerald-700', 'LAYANAN BERBEDA': 'text-amber-700', 'TIDAK DITEMUKAN': 'text-rose-700', 'RETUR': 'text-sky-700' };
   var TEKS_DARI_USULAN = 'dikenali dari daftar Pembayaran (data penerima sekarang sudah berubah/tidak ada)';   // R11
   var TANGGAL_MIN = TAHUN + '-01-01';
   var TANGGAL_MAKS = (TAHUN + 1) + '-03-31';   // pembayaran Desember bisa cair awal tahun berikutnya (sama dengan server)
@@ -24,6 +24,9 @@
   var urutanRekap = 0;
   var urutanRincian = 0;
   var urutanUnduh = 0;
+  var urutanKas = 0;
+  var kasSibuk = false;   // satu ubahan rekening kas pada satu waktu (jawaban server tidak tertukar urutannya)
+  var kasList = null;     // nomor rekening kas Dinsos yang sudah disetel (null = belum dimuat)
   var generasi = 0;       // naik saat layar dikosongkan (keluar/ganti akun): pekerjaan lama tidak boleh menggambar/memberi pesan lagi
 
   // Versi skrip ini (?v=...) dipakai juga untuk memuat penyusun Excel.
@@ -170,7 +173,7 @@
     opsiBulan(el.bulanLihat, bulanSekarang());
     kLihat.appendChild(el.bulanLihat);
     el.bulanLihat.addEventListener('change', function () { muatDaftar(); muatRekap(); });
-    var muat = tombol('Muat ulang', GARIS, function () { muatDaftar(); muatRekap(); });
+    var muat = tombol('Muat ulang', GARIS, function () { muatDaftar(); muatRekap(); if (!kasSibuk) muatKas(); });
     muat.id = 'realisasi-muat-ulang';
     baris.appendChild(kLihat); baris.appendChild(muat);
     tersimpan.appendChild(baris);
@@ -192,6 +195,127 @@
     wadah.appendChild(kartu);
     wadah.appendChild(el.hasil);
     wadah.appendChild(tersimpan);
+    wadah.appendChild(bangunKas());
+  }
+
+  // ---------------------------------------------------------------- rekening kas Dinsos (retur)
+  function bangunKas() {
+    var k = buat('div', 'bg-sky-50 border border-sky-200 rounded-xl p-4 mt-6');
+    k.id = 'realisasi-kas';
+    k.appendChild(buat('h3', 'text-sm font-bold text-slate-700 uppercase tracking-wide mb-1', 'Rekening Kas Dinsos (tujuan retur)'));
+    k.appendChild(buat('p', 'text-xs text-slate-600 mb-3', 'Transfer yang gagal dikembalikan bank ke satu rekening kas Dinsos dan tampil sebagai satu baris di berkas bank (mis. "DINSOS MEDAN/RETUR 4 REK"). Jumlahnya = jumlah retur layanan itu (Rp1.600.000 di Bilal Jenazah = 4 orang). Isi nomor rekening kas itu agar barisnya dikenali sebagai Retur, bukan "Tidak ditemukan". Namanya tidak dipakai karena tidak tetap. Berlaku untuk Proses dan Simpan berikutnya; realisasi yang sudah tersimpan tidak berubah (import ulang bila perlu).'));
+    el.kasDaftar = buat('div', 'mb-3');
+    el.kasDaftar.id = 'realisasi-kas-daftar';
+    k.appendChild(el.kasDaftar);
+    var baris = buat('div', 'flex flex-wrap items-end gap-3');
+    var kNomor = buat('label', 'block text-xs font-medium text-slate-600', 'Nomor rekening kas');
+    el.kasNomor = buat('input', 'mt-1 block w-48 px-3 py-2 text-sm ' + BINGKAI);
+    el.kasNomor.id = 'realisasi-kas-nomor';
+    el.kasNomor.type = 'text';
+    el.kasNomor.inputMode = 'numeric';
+    el.kasNomor.maxLength = 30;
+    el.kasNomor.autocomplete = 'off';
+    kNomor.appendChild(el.kasNomor);
+    var kKet = buat('label', 'block text-xs font-medium text-slate-600', 'Keterangan (opsional)');
+    el.kasKet = buat('input', 'mt-1 block w-48 px-3 py-2 text-sm ' + BINGKAI);
+    el.kasKet.id = 'realisasi-kas-ket';
+    el.kasKet.type = 'text';
+    el.kasKet.maxLength = 100;
+    el.kasKet.autocomplete = 'off';
+    kKet.appendChild(el.kasKet);
+    el.kasTambah = tombol('Tambah', UTAMA, tambahKas);
+    el.kasTambah.id = 'realisasi-kas-tambah';
+    baris.appendChild(kNomor); baris.appendChild(kKet); baris.appendChild(el.kasTambah);
+    k.appendChild(baris);
+    return k;
+  }
+
+  function gambarKas(daftar, batas) {
+    if (!el.kasDaftar) return;
+    kasList = daftar.map(function (x) { return x.nomorRekening; });
+    el.kasDaftar.textContent = '';
+    if (daftar.length === 0) {
+      el.kasDaftar.appendChild(buat('p', 'text-xs text-slate-500 italic', 'Belum ada rekening kas. Baris retur di berkas bank akan terbaca sebagai TIDAK DITEMUKAN.'));
+    }
+    daftar.forEach(function (x) {
+      var b = buat('div', 'flex flex-wrap items-center gap-2 mb-1 realisasi-kas-baris');
+      b.appendChild(buat('span', 'text-sm font-semibold text-slate-800', x.nomorRekening));
+      if (x.keterangan) b.appendChild(buat('span', 'text-xs text-slate-600', '· ' + x.keterangan));
+      var hapus = tombol('Hapus', BAHAYA, function () { hapusKas(x.nomorRekening, hapus); });
+      b.appendChild(hapus);
+      el.kasDaftar.appendChild(b);
+    });
+    if (el.kasTambah) el.kasTambah.disabled = daftar.length >= (batas || 5);
+  }
+
+  function muatKas() {
+    if (!el.kasDaftar) return;
+    var nomor = ++urutanKas;
+    var gen = generasi;
+    server('daftarRekeningKasRealisasi', [nomor]).then(function (res) {
+      if (nomor !== urutanKas || gen !== generasi) return;
+      if (!res || !res.sukses) { el.kasDaftar.textContent = ''; el.kasDaftar.appendChild(buat('p', 'text-xs text-rose-700', (res && res.pesan) || 'Gagal memuat rekening kas.')); return; }
+      gambarKas(res.daftar, res.batas);
+    }).catch(function (e) {
+      if (nomor !== urutanKas || gen !== generasi) return;
+      el.kasDaftar.textContent = '';
+      el.kasDaftar.appendChild(tombol('Gagal memuat rekening kas. Coba lagi', GARIS, muatKas));
+      toastGalat(e);
+    });
+  }
+
+  /** Pencocokan memakai rekening kas yang berlaku SAAT Proses/Simpan, jadi pratinjau yang sedang tampil dibuang bila pengaturannya berubah. */
+  function setelahKasBerubah(res) {
+    gambarKas(res.daftar, res.batas);
+    if (pratinjau) { batalkanPratinjau(); toast('Pengaturan berubah: pratinjau dikosongkan. Klik Proses lagi.', 'info'); }
+  }
+
+  function kasMasihSibuk() {
+    if (kasSibuk) toast('Tunggu, perubahan rekening kas sebelumnya belum selesai.', 'info');
+    return kasSibuk;
+  }
+
+  function tambahKas() {
+    if (kasMasihSibuk()) return;
+    var nomorIsi = (el.kasNomor.value || '').replace(/[\s.\-]/g, '');
+    if (!/^[0-9]{10,20}$/.test(nomorIsi)) { toast('Nomor rekening kas harus 10-20 digit angka.', 'gagal'); el.kasNomor.focus(); return; }
+    var gen = generasi;
+    kasSibuk = true;
+    urutanKas++;   // daftar yang sedang dimuat (bila ada) sudah usang
+    setTombolMemuat(el.kasTambah, 'Menyimpan...');
+    server('simpanRekeningKasRealisasi', [nomorIsi, el.kasKet.value]).then(function (res) {
+      if (gen !== generasi) return;
+      kasSibuk = false;
+      pulihkanTombol(el.kasTambah);
+      if (!res || !res.sukses) { toast((res && res.pesan) || 'Gagal menyimpan rekening kas.', 'gagal'); muatKas(); return; }
+      toast(res.pesan, 'sukses');
+      el.kasNomor.value = '';
+      el.kasKet.value = '';
+      setelahKasBerubah(res);
+    }).catch(function (e) { if (gen !== generasi) return; kasSibuk = false; if (el.kasTambah) pulihkanTombol(el.kasTambah); toastGalat(e); muatKas(); });
+  }
+
+  function hapusKas(nomorRek, btn) {
+    if (kasMasihSibuk()) return;
+    var gen = generasi;
+    konfirmasiAksi({
+      judul: 'Hapus rekening kas?',
+      pesan: 'Rekening kas ' + nomorRek + ' dihapus dari pengaturan. Realisasi yang sudah tersimpan tidak berubah. Proses/Simpan berikutnya akan membaca baris rekening itu sebagai TIDAK DITEMUKAN.',
+      tipe: 'danger', teksKonfirmasi: 'Ya, hapus'
+    }).then(function (ya) {
+      if (!ya || gen !== generasi || kasMasihSibuk()) return null;
+      kasSibuk = true;
+      urutanKas++;
+      setTombolMemuat(btn, 'Menghapus...');
+      return server('hapusRekeningKasRealisasi', [nomorRek]).then(function (res) {
+        if (gen !== generasi) return;
+        kasSibuk = false;
+        pulihkanTombol(btn);
+        if (!res || !res.sukses) { toast((res && res.pesan) || 'Gagal menghapus rekening kas.', 'gagal'); muatKas(); return; }
+        toast(res.pesan, 'sukses');
+        setelahKasBerubah(res);
+      }, function (e) { if (gen !== generasi) return; kasSibuk = false; pulihkanTombol(btn); toastGalat(e); muatKas(); });
+    }).catch(function (e) { if (gen !== generasi) return; toastGalat(e); });
   }
 
   function kosongkanHasil() {
@@ -244,7 +368,7 @@
       pratinjau = { bulan: res.bulan, layanan: res.layanan, namaBerkas: berkas.name, daftar: h.daftar, totalBerkas: baca.totalBerkas, sudahAda: res.sudahAda };
       var baris = res.baris;
       tampilkanHasil({
-        judul: 'Pratinjau (belum disimpan)', bulan: res.bulan, layanan: res.layanan, baris: baris, totalBerkas: baca.totalBerkas, bisaSimpan: true,
+        judul: 'Pratinjau (belum disimpan)', bulan: res.bulan, layanan: res.layanan, baris: baris, totalBerkas: baca.totalBerkas, bisaSimpan: true, retur: res.ringkasan.retur,
         peringatan: susunPeringatan(res, baca, berkas.name, layanan)
       });
     }).catch(function (e) {
@@ -277,6 +401,13 @@
     else if (baca.totalBerkas !== r.totalTerbaca) p.push('Jumlah terbaca ' + rp(r.totalTerbaca) + ' TIDAK SAMA dengan total di berkas ' + rp(baca.totalBerkas) + '. Berkas tidak bisa disimpan; periksa berkasnya.');
     if (r.layananBerbeda.orang) p.push(r.layananBerbeda.orang + ' penerima terdaftar di layanan lain (LAYANAN BERBEDA); tetap dihitung pada layanan ' + res.layanan + '.');
     if (r.tidakDitemukan.orang) p.push(r.tidakDitemukan.orang + ' baris (' + rp(r.tidakDitemukan.rupiah) + ') rekeningnya tidak ada di data ' + TAHUN + ' (TIDAK DITEMUKAN). Tidak dihitung sebagai penerima, hanya ikut total berkas.');
+    if (r.retur && r.retur.baris) {
+      p.push(r.retur.orang + ' orang retur (' + rp(r.retur.rupiah) + ') dikembalikan bank ke rekening kas Dinsos (' + r.retur.baris + ' baris). Bukan penerima: tidak dihitung sebagai realisasi, tetapi ikut total berkas.' +
+        (r.retur.bulat ? '' : ' Jumlahnya BUKAN kelipatan nominal layanan: periksa barisnya.'));
+      var periksaKas = res.baris.filter(function (b) { return b.hasil === 'RETUR' && /PERIKSA/.test(b.keterangan || ''); }).length;
+      if (periksaKas) p.push(periksaKas + ' baris retur: nomor rekening kas itu juga tercatat sebagai rekening penerima. Periksa pengaturan Rekening Kas Dinsos.');
+    }
+    if (r.tidakDitemukan.orang && kasList && kasList.length === 0) p.push('Bila salah satu baris TIDAK DITEMUKAN adalah uang kembali ke kas Dinsos (retur), isi "Rekening Kas Dinsos" di bagian bawah halaman, lalu Proses lagi.');
     if (r.bedaTarif) p.push(r.bedaTarif + ' baris jumlahnya tidak sama dengan tarif layanan.');
     if (r.gandaDiBerkas) p.push(r.gandaDiBerkas + ' baris memakai nomor rekening yang muncul lebih dari sekali di berkas.');
     if (r.namaBerbeda) p.push(r.namaBerbeda + ' baris namanya di bank berbeda dengan nama rekening di data (informasi saja).');
@@ -291,10 +422,11 @@
   // ---------------------------------------------------------------- hasil (pratinjau atau tersimpan)
   function hitung(baris) {
     var per = function (h) { var b = baris.filter(function (x) { return x.hasil === h; }); return { orang: b.length, rupiah: b.reduce(function (s, x) { return s + x.jumlah; }, 0) }; };
-    var c = per('COCOK'), l = per('LAYANAN BERBEDA'), t = per('TIDAK DITEMUKAN');
-    return { cocok: c, berbeda: l, tidak: t, total: c.rupiah + l.rupiah + t.rupiah };
+    var c = per('COCOK'), l = per('LAYANAN BERBEDA'), t = per('TIDAK DITEMUKAN'), rt = per('RETUR');
+    return { cocok: c, berbeda: l, tidak: t, retur: rt, total: c.rupiah + l.rupiah + t.rupiah + rt.rupiah };
   }
-  function perluDiperiksa(r) { return r.hasil !== 'COCOK' || r.bedaTarif || r.gandaDiBerkas || r.namaBerbeda || r.dariUsulan; }
+  function perluPeriksaRetur(r) { return r.hasil === 'RETUR' && (r.bedaTarif || r.gandaDiBerkas || /PERIKSA/.test(r.keterangan || '')); }
+  function perluDiperiksa(r) { return (r.hasil !== 'COCOK' && r.hasil !== 'RETUR') || r.bedaTarif || r.gandaDiBerkas || r.namaBerbeda || r.dariUsulan || perluPeriksaRetur(r); }
 
   function kotakRingkas(judul, isi, kelas) {
     var k = buat('div', 'rounded-lg border px-3 py-2 ' + kelas);
@@ -311,11 +443,17 @@
     var sama = o.totalBerkas !== null && o.totalBerkas === h.total;
 
     el.hasil.appendChild(buat('h3', 'text-sm font-bold text-slate-700 uppercase tracking-wide mb-2', o.judul + ' - ' + o.layanan + ' - ' + o.bulan + ' ' + TAHUN));
-    var kotak = buat('div', 'grid grid-cols-2 lg:grid-cols-4 gap-2 mb-3');
+    var adaRetur = h.retur.orang > 0;
+    var kotak = buat('div', 'grid grid-cols-2 gap-2 mb-3 ' + (adaRetur ? 'lg:grid-cols-5' : 'lg:grid-cols-4'));
     kotak.id = 'realisasi-ringkasan';
     kotak.appendChild(kotakRingkas('Cocok', h.cocok.orang + ' orang · ' + rp(h.cocok.rupiah), 'bg-emerald-50 border-emerald-200 text-emerald-800'));
     kotak.appendChild(kotakRingkas('Layanan berbeda', h.berbeda.orang + ' orang · ' + rp(h.berbeda.rupiah), 'bg-amber-50 border-amber-200 text-amber-800'));
     kotak.appendChild(kotakRingkas('Tidak ditemukan', h.tidak.orang + ' baris · ' + rp(h.tidak.rupiah), 'bg-rose-50 border-rose-200 text-rose-800'));
+    if (adaRetur) {
+      var kRetur = kotakRingkas('Retur (rek. Dinsos)', (o.retur ? o.retur.orang : 0) + ' orang · ' + rp(h.retur.rupiah), 'bg-sky-50 border-sky-200 text-sky-800');
+      kRetur.id = 'realisasi-retur';
+      kotak.appendChild(kRetur);
+    }
     var teksTotal = 'Terbaca ' + rp(h.total) + (o.totalBerkas === null ? ' · total berkas tidak ada' : ' · berkas ' + rp(o.totalBerkas));
     var kTotal = kotakRingkas(sama ? 'Total sama' : (o.totalBerkas === null ? 'Total berkas tidak ada' : 'Total TIDAK sama'), teksTotal,
       sama ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : (o.totalBerkas === null ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-red-50 border-red-300 text-red-800'));
@@ -368,7 +506,7 @@
         if (r.namaBerbeda) tanda.push('nama beda dengan data');
         if (r.dariUsulan) tanda.push(TEKS_DARI_USULAN);
         else if (r.keterangan) tanda.push(r.keterangan);
-        if (tanda.length) nama.appendChild(buat('div', 'text-[11px] font-semibold text-rose-700', tanda.join(' · ')));
+        if (tanda.length) nama.appendChild(buat('div', 'text-[11px] font-semibold ' + (r.hasil === 'RETUR' && !perluPeriksaRetur(r) ? 'text-sky-700' : 'text-rose-700'), tanda.join(' · ')));
         var hasil = buat('td', 'px-3 py-2 align-top whitespace-nowrap font-semibold ' + (TEKS_HASIL[r.hasil] || ''), r.hasil);
         var jumlah = buat('td', 'px-3 py-2 align-top whitespace-nowrap text-right', Number(r.jumlah).toLocaleString('id-ID'));
         [buat('td', 'px-3 py-2 align-top', r.urutan), nama, buat('td', 'px-3 py-2 align-top whitespace-nowrap', r.nomorRekening), jumlah, hasil,
@@ -473,21 +611,22 @@
       res.daftar.forEach(function (d) { ada[d.layanan] = d; });
       var semua = layananData.slice();
       res.daftar.forEach(function (d) { if (semua.indexOf(d.layanan) < 0) semua.push(d.layanan); });
-      var t = tabelDasar(['Layanan', 'Orang', 'Rupiah', 'Tidak ditemukan', 'Total berkas', 'Tanggal cair', 'Diunggah', 'Aksi']);
+      var t = tabelDasar(['Layanan', 'Orang', 'Rupiah', 'Retur (rek. Dinsos)', 'Tidak ditemukan', 'Total berkas', 'Tanggal cair', 'Diunggah', 'Aksi']);
       semua.forEach(function (l) {
         var d = ada[l];
         var tr = buat('tr', d ? '' : 'text-slate-400');
         tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap font-medium', l));
         if (!d) {
           var kosong = buat('td', 'px-3 py-2 text-xs italic', 'belum diimport');
-          kosong.colSpan = 7;
+          kosong.colSpan = 8;
           tr.appendChild(kosong);
           t.badan.appendChild(tr);
           return;
         }
         var kapan = d.dibuatAt ? new Date(d.dibuatAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) : '';
         var tdkTeks = d.tidakDitemukan.orang ? d.tidakDitemukan.orang + ' / ' + rp(d.tidakDitemukan.rupiah) : '-';
-        [d.penerima.orang, rp(d.penerima.rupiah), tdkTeks, d.totalBerkas === null ? 'tidak ada' : rp(d.totalBerkas), tanggalIndo(d.tanggalCair), kapan + (d.dibuatOleh ? ' · ' + d.dibuatOleh : '')].forEach(function (v) {
+        var returTeks = d.retur && d.retur.baris ? d.retur.orang + ' orang / ' + rp(d.retur.rupiah) : '-';
+        [d.penerima.orang, rp(d.penerima.rupiah), returTeks, tdkTeks, d.totalBerkas === null ? 'tidak ada' : rp(d.totalBerkas), tanggalIndo(d.tanggalCair), kapan + (d.dibuatOleh ? ' · ' + d.dibuatOleh : '')].forEach(function (v) {
           tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap', v));
         });
         var sel = buat('td', 'px-3 py-2 whitespace-nowrap');
@@ -522,7 +661,7 @@
       pratinjau = null;
       var k = res.kepala;
       tampilkanHasil({
-        judul: 'Tersimpan', bulan: res.bulan, layanan: res.layanan, baris: res.baris, totalBerkas: k.totalBerkas, bisaSimpan: false,
+        judul: 'Tersimpan', bulan: res.bulan, layanan: res.layanan, baris: res.baris, totalBerkas: k.totalBerkas, bisaSimpan: false, retur: res.retur,
         peringatan: ['Berkas: ' + (k.namaBerkas || '-') + ' · cair ' + tanggalIndo(k.tanggalCair) + ' · diunggah ' + k.dibuatOleh + '.']
       });
       el.hasil.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -630,7 +769,8 @@
       unduhRekap.id = 'realisasi-unduh-rekap';
       bar.appendChild(unduhRekap);
       el.rekap.appendChild(bar);
-      var t = tabelDasar(['Layanan', 'Usulan', 'Realisasi', 'Selisih', 'Tidak ditemukan', 'Diusulkan, belum terealisasi', 'Terealisasi, tidak diusulkan', 'Aksi']);
+      el.rekap.appendChild(buat('p', 'text-xs text-slate-500 mb-2', 'Pemeriksaan: Usulan − Realisasi − Retur = 0 berarti seluruh selisih terjelaskan oleh retur ke rekening kas Dinsos. Selain itu perlu diperiksa lewat Rincian.'));
+      var t = tabelDasar(['Layanan', 'Usulan', 'Realisasi', 'Selisih', 'Retur (rek. Dinsos)', 'Tidak ditemukan', 'Pemeriksaan', 'Diusulkan, belum terealisasi', 'Terealisasi, tidak diusulkan', 'Aksi']);
       res.layanan.forEach(function (x) {
         var tr = buat('tr', x.sudahImport ? '' : 'text-slate-500');
         var selisihKelas = x.selisih.orang === 0 && x.selisih.rupiah === 0 ? '' : 'text-rose-700 font-semibold';
@@ -638,7 +778,12 @@
         tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap', x.usulan.orang + ' / ' + rp(x.usulan.rupiah)));
         tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap', x.realisasi.orang + ' / ' + rp(x.realisasi.rupiah)));
         tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap ' + selisihKelas, (x.selisih.orang > 0 ? '+' : '') + x.selisih.orang + ' / ' + (x.selisih.rupiah > 0 ? '+' : '') + rp(x.selisih.rupiah)));
+        tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap text-sky-700', x.retur && x.retur.baris ? x.retur.orang + ' / ' + rp(x.retur.rupiah) : '-'));
         tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap', x.tidakDitemukan.orang ? x.tidakDitemukan.orang + ' / ' + rp(x.tidakDitemukan.rupiah) : '-'));
+        var cek = cekRekap(x, res.daftarPembayaranAda);
+        var tdCek = buat('td', 'px-3 py-2 text-xs font-semibold ' + cek.kelas, cek.teks);
+        tdCek.className += ' realisasi-cek';
+        tr.appendChild(tdCek);
         tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap text-right', x.diusulkanTidakTerealisasi));
         tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap text-right', x.terealisasiTidakDiusulkan));
         var sel = buat('td', 'px-3 py-2 whitespace-nowrap');
@@ -659,6 +804,35 @@
     });
   }
 
+  /**
+   * Pemeriksaan satu baris rekap. Jumlah: usulan - realisasi - retur harus 0. Orang: jumlah bisa kebetulan sama padahal orangnya berbeda
+   * (1 orang diusulkan tidak cair + 1 orang cair tanpa usulan), jadi ✓ hanya bila "terealisasi tidak diusulkan" = 0 dan
+   * "diusulkan belum terealisasi" = jumlah orang retur. Tanpa daftar Pembayaran atau tanpa berkas bank, tidak ada yang diperiksa.
+   */
+  function cekRekap(x, daftarAda) {
+    if (!x.sudahImport || !daftarAda || !x.sisaTanpaPenjelasan) return { teks: '-', kelas: 'text-slate-400' };
+    var s = x.sisaTanpaPenjelasan;
+    var rt = x.retur || { baris: 0, orang: 0, rupiah: 0, bulat: true };
+    if (s.orang !== 0 || s.rupiah !== 0) {
+      return { teks: '⚠ ' + (s.orang > 0 ? '+' : '') + s.orang + ' orang / ' + (s.rupiah > 0 ? '+' : '') + rp(s.rupiah) + ' belum terjelaskan' + (rt.bulat ? '' : '; jumlah retur bukan kelipatan nominal'), kelas: 'text-rose-700' };
+    }
+    var orangPas = x.terealisasiTidakDiusulkan === 0 && x.diusulkanTidakTerealisasi === rt.orang;
+    if (!orangPas) return { teks: '◐ jumlah sesuai, tetapi orangnya berbeda: lihat Rincian', kelas: 'text-amber-700' };
+    if (!rt.bulat) return { teks: '◐ jumlah sesuai, tetapi jumlah retur bukan kelipatan nominal', kelas: 'text-amber-700' };
+    return rt.baris ? { teks: '✓ selisih = retur (' + rt.orang + ' orang)', kelas: 'text-emerald-700' } : { teks: '✓ sesuai', kelas: 'text-emerald-700' };
+  }
+
+  /** Status retur seorang penerima yang diusulkan tetapi tidak ada di berkas bank layanan ini (D4). */
+  function teksStatusRetur(o) {
+    var s = o.retur;
+    if (!s) return { teks: '', kelas: '' };
+    if (s.laporan === 'SUDAH DIBAYARKAN') return { teks: 'Retur: sudah dibayar ulang', kelas: 'text-emerald-700' };
+    if (s.laporan) return { teks: 'Retur: laporan ' + s.laporan, kelas: 'text-sky-700' };
+    if (s.dataRetur) return { teks: 'Retur: tercatat di Data Retur, belum dilaporkan', kelas: 'text-sky-700' };
+    if (o.dibayarDi && o.dibayarDi.length) return { teks: 'Bukan retur: dibayar di berkas layanan lain', kelas: 'text-amber-700' };
+    return { teks: 'Tidak ada di Data Retur: periksa', kelas: 'text-rose-700' };
+  }
+
   function muatRincian(bulan, layanan, btn) {
     var nomor = ++urutanRincian;
     var gen = generasi;
@@ -671,6 +845,7 @@
       el.rincian.textContent = '';
       if (!x) return;
       el.rincian.appendChild(buat('h4', 'text-sm font-bold text-slate-700 mb-2', 'Rincian ' + layanan + ' - ' + bulan));
+      if (x.retur && x.retur.baris) el.rincian.appendChild(buat('p', 'text-xs text-sky-800 mb-1', 'Retur menurut berkas bank: ' + x.retur.orang + ' orang (' + rp(x.retur.rupiah) + ') kembali ke rekening kas Dinsos.'));
       daftarOrang('Diusulkan tetapi belum terealisasi', x.daftarDiusulkanTidakTerealisasi || [], true);
       daftarOrang('Terealisasi tetapi tidak diusulkan', x.daftarTerealisasiTidakDiusulkan || [], false);
       el.rincian.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -680,11 +855,15 @@
   function daftarOrang(judul, orang, denganCatatan) {
     el.rincian.appendChild(buat('p', 'text-xs font-semibold text-slate-600 mt-3 mb-1', judul + ' (' + orang.length + ')'));
     if (orang.length === 0) { el.rincian.appendChild(buat('p', 'text-xs text-slate-500', 'Tidak ada.')); return; }
-    var t = tabelDasar(['NIK', 'Nama', 'Kecamatan', 'Kelurahan', 'Jumlah'].concat(denganCatatan ? ['Catatan'] : []));
+    var t = tabelDasar(['NIK', 'Nama', 'Kecamatan', 'Kelurahan', 'Jumlah'].concat(denganCatatan ? ['Status Retur', 'Catatan'] : []));
     orang.forEach(function (o) {
       var tr = buat('tr');
       [o.nik, o.nama, o.kecamatan, o.kelurahan, rp(o.jumlah)].forEach(function (v) { tr.appendChild(buat('td', 'px-3 py-2 whitespace-nowrap text-xs', v)); });
-      if (denganCatatan) tr.appendChild(buat('td', 'px-3 py-2 text-xs', o.dibayarDi && o.dibayarDi.length ? 'dibayar di berkas ' + o.dibayarDi.join(', ') : ''));
+      if (denganCatatan) {
+        var sr = teksStatusRetur(o);
+        tr.appendChild(buat('td', 'px-3 py-2 text-xs font-semibold whitespace-nowrap ' + sr.kelas, sr.teks));
+        tr.appendChild(buat('td', 'px-3 py-2 text-xs', o.dibayarDi && o.dibayarDi.length ? 'dibayar di berkas ' + o.dibayarDi.join(', ') : ''));
+      }
       t.badan.appendChild(tr);
     });
     el.rincian.appendChild(t.bungkus);
@@ -692,8 +871,8 @@
 
   /** Kosongkan layar dan data (keluar/ganti akun; tombol Keluar tidak memuat ulang halaman): isi berkas bank tidak boleh tersisa. */
   function kosongkan() {
-    generasi++; urutan++; urutanDaftar++; urutanRekap++; urutanRincian++; urutanUnduh++;
-    pratinjau = null; tampilan = null; layananData = [];
+    generasi++; urutan++; urutanDaftar++; urutanRekap++; urutanRincian++; urutanUnduh++; urutanKas++;
+    pratinjau = null; tampilan = null; layananData = []; kasList = null; kasSibuk = false;
     if (el.wadah) el.wadah.textContent = '';
     el = {};
   }
@@ -705,6 +884,7 @@
       if (!el.daftar) bangun(wadah);
       muatDaftar();
       muatRekap();
+      muatKas();
     }
   };
 })(window);

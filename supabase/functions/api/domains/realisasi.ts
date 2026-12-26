@@ -12,6 +12,7 @@ import {
   HASIL_RETUR,
   HASIL_TIDAK_DITEMUKAN,
   hitungRetur,
+  keteranganRetur,
   MasukanRealisasi,
   periksaMasukanRealisasi,
   rapikanLayanan,
@@ -307,9 +308,13 @@ export async function ambilRealisasiDjpm(token: string, bulan: unknown, layanan:
       urutan: Number(r.urutan), nomorRekening: r.nomor_rekening, namaBank: r.nama_bank, jumlah: Number(r.jumlah), hasil: r.hasil,
       nik: r.nik, nama: r.nama, layananPenerima: r.layanan_penerima, kecamatan: r.kecamatan, kelurahan: r.kelurahan,
       gandaDiBerkas: r.ganda_di_berkas, bedaTarif: r.beda_tarif, namaBerbeda: r.nama_berbeda, dariUsulan: r.dari_usulan,
+      // Baris RETUR diberi keterangan yang sama dengan pratinjau (tanpa tanda PERIKSA: itu hanya diketahui saat dicocokkan).
+      ...(r.hasil === HASIL_RETUR ? { keterangan: keteranganRetur(l, Number(r.jumlah)).keterangan } : {}),
     }));
+    // `retur` = ringkasan orang/rupiah (orang = rupiah / nominal layanan).
+    const retur = hitungRetur(l, baris.filter((x) => x.hasil === HASIL_RETUR).map((x) => x.jumlah));
     const { id: _id, ...tanpaId } = kepala;
-    return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, layanan: l, kepala: tanpaId, baris };
+    return { sukses: true, tahun: TAHUN_AKTIF, bulan: b, layanan: l, kepala: tanpaId, baris, retur };
   } catch (e) {
     return galat("ambil", e);
   }

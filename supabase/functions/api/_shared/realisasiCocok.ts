@@ -98,6 +98,15 @@ export function hitungRetur(layanan: string, jumlahPerBaris: number[]): { baris:
   return { baris: jumlahPerBaris.length, orang, rupiah, bulat };
 }
 
+/** Keterangan baris retur ke kas Dinsos (dipakai pratinjau dan Lihat tersimpan, supaya teksnya sama). */
+export function keteranganRetur(layanan: string, jumlah: number): { keterangan: string; bulat: boolean } {
+  const r = hitungRetur(layanan, [jumlah]);
+  return {
+    bulat: r.bulat,
+    keterangan: r.bulat ? `retur ke kas Dinsos: ${r.orang} orang` : "retur ke kas Dinsos, jumlah bukan kelipatan nominal layanan",
+  };
+}
+
 /**
  * Periksa masukan dari browser. Mengembalikan daftar rapi + totalBerkas, atau pesan galat (tidak ada baris yang dibuang diam-diam).
  * Rekening WAJIB teks (angka bisa kehilangan digit/nol di depan); jumlah bilangan bulat 1 s.d. 100 juta.
@@ -175,12 +184,12 @@ export function cocokkanRealisasi(
 
     // 0. Rekening kas Dinsos (retur): didahulukan atas data penerima; bukan penerima, tanpa data orang.
     if (kas.has(d.rekening)) {
-      const r = hitungRetur(layanan, [d.jumlah]);
+      const kr = keteranganRetur(layanan, d.jumlah);
       // Nomor kas yang (sesudah disetel) ternyata juga tercatat sebagai rekening penerima / di daftar Pembayaran = data yang perlu diperiksa.
       const jugaPenerima = (perRekening.get(d.rekening) || []).length > 0 || (perRekeningUsulan.get(d.rekening) || []).length > 0;
-      const ket = r.bulat ? `retur ke kas Dinsos: ${r.orang} orang` : "retur ke kas Dinsos, jumlah bukan kelipatan nominal layanan";
+      const ket = kr.keterangan;
       return {
-        ...dasar, bedaTarif: !r.bulat, hasil: HASIL_RETUR, dataDetailId: null, penerimaId: null, nik: "", nama: "", layananPenerima: "",
+        ...dasar, bedaTarif: !kr.bulat, hasil: HASIL_RETUR, dataDetailId: null, penerimaId: null, nik: "", nama: "", layananPenerima: "",
         kecamatan: "", kelurahan: "", namaBerbeda: false, dariUsulan: false,
         keterangan: jugaPenerima ? ket + "; PERIKSA: nomor ini juga tercatat sebagai rekening penerima" : ket,
       };
