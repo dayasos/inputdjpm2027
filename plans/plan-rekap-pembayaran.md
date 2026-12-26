@@ -277,3 +277,13 @@ dan status retur per nama (D4) ikut dikerjakan di R0. K1-K8 tab Rekap belum dija
   - Data karangan uji Excel lama tidak konsisten (total berkas 1.250.000 vs baris 1.300.000), tersingkap oleh baris rincian total; diperbaiki.
   - Mutasi: 10 mutan tinjauan + 10 mutan R0-c diulang, semua tertangkap.
 - Berikutnya: R0-d tinjauan mendalam + rilis (migrasi 20261225170000, api v169, push + naikkan ?v=, Worker; masing-masing izin sendiri). Kas Dinsos baru diisi user SETELAH frontend tayang.
+
+### 10.9 R0-d: pemeriksaan akhir + urutan rilis (2026-12-26)
+Dicek hanya-baca di produksi: realisasi_djpm 0 baris, realisasi_djpm_baris 0 baris, tabel realisasi_rekening_kas BELUM ada, 3 batasan lama ada (hasil_check, tak_ditemukan_kosong, dikenali_lengkap), akun.id = uuid, kolom yang dipakai D4 (retur_bulan_baris.nik, lapor_retur.status, pembayaran_baris.nomor_rekening/tahun) ada, api = v168. origin/main = 743a72d (leluhur HEAD; hanya 4 commit lokal di atasnya).
+Urutan rilis (tiap langkah minta izin sendiri):
+1. Migrasi 20261225170000 (hanya MELONGGARKAN batasan + tabel baru; api v168 tetap jalan).
+2. Deploy api -> v169 (aksi kas baru + retur di daftar/rekap/ambil; frontend lama mengabaikan bidang baru; tanpa rekening kas tidak ada baris RETUR).
+3. Naikkan ?v= 20271239 -> 20271240 (index.html, app-transaksi.js, 2 uji penanda/pengingat koordinat), CSS TIDAK berubah (?v=20271076); commit + push cepat-maju ke main.
+4. Deploy Worker; cek situs langsung (skrip ?v=20271240, app-realisasi-djpm/excel 200).
+5. BARU SESUDAH itu user mengisi Rekening Kas Dinsos di layar Realisasi DJPM (nomor asli TIDAK boleh masuk repo/obrolan tertulis ke layanan luar), lalu import berkas bank asli.
+Pembatalan: sebelum ada baris RETUR tersimpan, migrasi bisa dibalik (lihat kepala berkasnya); api/frontend bisa dikembalikan ke commit 743a72d.
