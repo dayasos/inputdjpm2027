@@ -75,15 +75,17 @@
     s.numFmt = '@';
     s.alignment = { vertical: 'top', wrapText: true };
   }
+  /** Kolom teks panjang di tepi kanan: dibungkus supaya tidak terpotong di luar area cetak. */
+  function bungkus(ws, baris, kolom) { ws.getCell(baris, kolom).alignment = { wrapText: true, vertical: 'top' }; }
   function halaman(ws) { ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 }; }
 
   function namaAman(s) { return String(s || '').replace(/[\\\/:*?"<>|]/g, '-').replace(/\s+/g, ' ').trim(); }
   function namaBerkasBuktiSalur(layanan, bulan) { return 'Bukti Salur ' + namaAman(layanan) + ' ' + bulan + ' ' + TAHUN + '.xlsx'; }
   function namaBerkasRekap(bulan) { return 'Rekap Realisasi DJPM ' + bulan + ' ' + TAHUN + '.xlsx'; }
 
-  /** Penerima yang dihitung (COCOK + LAYANAN BERBEDA; TIDAK DITEMUKAN bukan penerima, R3), urut kecamatan, kelurahan, nama, rekening. */
+  /** Penerima yang dihitung (COCOK + LAYANAN BERBEDA; TIDAK DITEMUKAN dan RETUR bukan penerima, R3/R0), urut kecamatan, kelurahan, nama, rekening. */
   function urutPenerima(baris) {
-    return baris.filter(function (b) { return b.hasil !== 'TIDAK DITEMUKAN'; }).sort(function (a, b) {
+    return baris.filter(function (b) { return b.hasil === 'COCOK' || b.hasil === 'LAYANAN BERBEDA'; }).sort(function (a, b) {
       return bandingTeks(a.kecamatan, b.kecamatan) || bandingTeks(a.kelurahan, b.kelurahan) || bandingTeks(a.nama, b.nama) || bandingTeks(a.nomorRekening, b.nomorRekening);
     });
   }
@@ -92,10 +94,20 @@
     var a = [];
     if (b.hasil === 'LAYANAN BERBEDA') a.push('LAYANAN BERBEDA');
     if (b.hasil === 'TIDAK DITEMUKAN') a.push('TIDAK DITEMUKAN DI DATA ' + TAHUN);
-    if (b.bedaTarif) a.push('NOMINAL BEDA DARI TARIF');
+    if (b.hasil === 'RETUR' && b.bedaTarif) a.push('RETUR KE KAS DINSOS: JUMLAH BUKAN KELIPATAN NOMINAL LAYANAN');
+    else if (b.bedaTarif) a.push('NOMINAL BEDA DARI TARIF');
     if (b.gandaDiBerkas) a.push('REKENING GANDA DI BERKAS');
     if (b.dariUsulan) a.push('DIKENALI DARI DAFTAR PEMBAYARAN (DATA PENERIMA SEKARANG SUDAH BERUBAH/TIDAK ADA)');
     return a;
+  }
+
+  /** Catatan satu orang "diusulkan, belum terealisasi": status retur (aturan sama dengan layar) + berkas layanan lain tempat ia dibayar. */
+  function catatanOrang(o) {
+    var d = global.djpmRealisasiDjpm;
+    var bagian = [];
+    if (d && d.teksStatusRetur && o.retur) bagian.push(d.teksStatusRetur(o).teks);
+    if (o.dibayarDi && o.dibayarDi.length) bagian.push('dibayar di berkas ' + o.dibayarDi.join(', '));
+    return bagian.join('; ');
   }
 
   // ---------------------------------------------------------------- bukti salur
@@ -132,6 +144,16 @@
       var tdk = data.baris.filter(function (b) { return b.hasil === 'TIDAK DITEMUKAN'; });
       var tdkRp = tdk.reduce(function (s, b) { return s + angka(b.jumlah); }, 0);
       catatan(a, n++, 'Tidak ditemukan di data ' + TAHUN + ' (tidak dihitung sebagai penerima; lihat lembar Perlu Diperiksa): ' + tdk.length + ' baris, Rp ' + tdkRp.toLocaleString('id-ID') + '.', ka.length);
+      var rtr = data.retur || { baris: 0, orang: 0, rupiah: 0, bulat: true };
+      if (rtr.baris) catatan(a, n++, 'Retur ke rekening kas Dinsos (bukan penerima, tidak dihitung sebagai realisasi): ' + rtr.orang + ' orang, Rp ' + angka(rtr.rupiah).toLocaleString('id-ID') + ' (' + rtr.baris + ' baris di berkas bank).' +
+        (rtr.bulat === false ? ' Jumlahnya BUKAN kelipatan nominal layanan, jadi jumlah orang perlu diperiksa (lembar Perlu Diperiksa).' : ''), ka.length);
+      // Rincian total: penerima + retur + tidak ditemukan = total terbaca (yang dicocokkan dengan total berkas bank saat disimpan).
+      var returRp = data.baris.filter(function (b) { return b.hasil === 'RETUR'; }).reduce(function (s, b) { return s + angka(b.jumlah); }, 0);
+      if (returRp || tdkRp) {
+        var terbaca = jumlah + returRp + tdkRp;
+        catatan(a, n++, 'Rincian total: penerima Rp ' + jumlah.toLocaleString('id-ID') + ' + retur ke kas Dinsos Rp ' + returRp.toLocaleString('id-ID') + ' + tidak ditemukan Rp ' + tdkRp.toLocaleString('id-ID') + ' = Rp ' + terbaca.toLocaleString('id-ID') +
+          (k.totalBerkas === null || k.totalBerkas === undefined ? '.' : (angka(k.totalBerkas) === terbaca ? ' (sama dengan total di berkas bank).' : ' (TIDAK sama dengan total di berkas bank Rp ' + angka(k.totalBerkas).toLocaleString('id-ID') + ').')), ka.length);
+      }
       catatan(a, n++, 'Total di berkas bank: ' + (k.totalBerkas === null || k.totalBerkas === undefined ? 'tidak ada baris total' : 'Rp ' + angka(k.totalBerkas).toLocaleString('id-ID')) + '. Berkas: ' + String(k.namaBerkas || '-') + '.', ka.length);
       if (penerima.some(function (b) { return b.hasil === 'LAYANAN BERBEDA'; })) catatan(a, n++, 'Baris berlatar kuning: penerima yang di data ' + TAHUN + ' berlayanan lain, tetap dihitung pada layanan berkas ini.', ka.length);
       a.views = [{ state: 'frozen', ySplit: 3 }];
@@ -145,7 +167,7 @@
       var periksa = data.baris.filter(function (b) { return alasanPeriksa(b).length > 0; });
       periksa.forEach(function (b, i) {
         isiBaris(p, 4 + i, [i + 1, alasanPeriksa(b).join('; '), String(b.namaBank || ''), String(b.nomorRekening || ''), angka(b.jumlah), String(b.hasil || ''),
-          String(b.nama || ''), String(b.nik || ''), String(b.layananPenerima || ''), String(b.kecamatan || ''), String(b.kelurahan || '')], [4], b.hasil === 'TIDAK DITEMUKAN' ? WARNA_PERIKSA : (b.hasil === 'LAYANAN BERBEDA' ? WARNA_BEDA : null));
+          String(b.nama || ''), String(b.nik || ''), String(b.layananPenerima || ''), String(b.kecamatan || ''), String(b.kelurahan || '')], [4], b.hasil === 'TIDAK DITEMUKAN' || b.hasil === 'RETUR' ? WARNA_PERIKSA : (b.hasil === 'LAYANAN BERBEDA' ? WARNA_BEDA : null));
       });
       if (periksa.length === 0) catatan(p, 4, 'Tidak ada baris yang perlu diperiksa.', kp.length);
       p.views = [{ state: 'frozen', ySplit: 3 }];
@@ -166,9 +188,15 @@
           ['Usulan', x.usulan.orang, x.usulan.rupiah], ['Realisasi', x.realisasi.orang, x.realisasi.rupiah],
           ['Selisih (realisasi - usulan)', x.selisih.orang, x.selisih.rupiah], ['Tidak ditemukan (tidak dihitung)', x.tidakDitemukan.orang, x.tidakDitemukan.rupiah]
         ];
+        if (x.retur && x.sisaTanpaPenjelasan) {
+          ringkas.push(['Retur ke kas Dinsos (rek. Dinsos)', x.retur.orang, x.retur.rupiah]);
+          ringkas.push(['Sisa selisih belum terjelaskan (usulan - realisasi - retur)', x.sisaTanpaPenjelasan.orang, x.sisaTanpaPenjelasan.rupiah]);
+        }
         kepala(u, r, ['', 'KETERANGAN', 'ORANG', '', '', 'RUPIAH', ''], [6, 22, 34, 22, 22, 16, 40]);
         r++;
         ringkas.forEach(function (s) { isiBaris(u, r++, ['', s[0], s[1], '', '', s[2], ''], [5], null); });
+        var cekFnU = global.djpmRealisasiDjpm && global.djpmRealisasiDjpm.cekRekap;
+        if (cekFnU) catatan(u, r++, 'Pemeriksaan: ' + cekFnU(x, data.daftarPembayaranAda).excel, ku.length);
         r++;
         [
           ['DIUSULKAN TETAPI BELUM TEREALISASI', x.daftarDiusulkanTidakTerealisasi || [], true],
@@ -182,7 +210,8 @@
           if (d[1].length === 0) catatan(u, r++, 'Tidak ada.', ku.length);
           d[1].forEach(function (o, i) {
             isiBaris(u, r++, [i + 1, String(o.nik || ''), String(o.nama || ''), String(o.kecamatan || ''), String(o.kelurahan || ''), angka(o.jumlah),
-              d[2] && o.dibayarDi && o.dibayarDi.length ? 'dibayar di berkas ' + o.dibayarDi.join(', ') : ''], [5], null);
+              d[2] ? catatanOrang(o) : ''], [5], null);
+            bungkus(u, r - 1, 7);
           });
           r++;
         });
@@ -204,37 +233,43 @@
 
       var a = wb.addWorksheet('Rekap per Layanan');
       var ka = ['NO', 'LAYANAN', 'STATUS BERKAS', 'USULAN (ORANG)', 'USULAN (RP)', 'REALISASI (ORANG)', 'REALISASI (RP)', 'SELISIH (ORANG)', 'SELISIH (RP)',
-        'TIDAK DITEMUKAN (ORANG)', 'TIDAK DITEMUKAN (RP)', 'DIUSULKAN, BELUM TEREALISASI', 'TEREALISASI, TIDAK DIUSULKAN'];
+        'TIDAK DITEMUKAN (ORANG)', 'TIDAK DITEMUKAN (RP)', 'RETUR REK. DINSOS (ORANG)', 'RETUR REK. DINSOS (RP)', 'DIUSULKAN, BELUM TEREALISASI', 'TEREALISASI, TIDAK DIUSULKAN', 'PEMERIKSAAN'];
       judulSel(a, 'REKAP REALISASI DJPM BULAN ' + bulan + ' ' + TAHUN, ka.length);
-      kepala(a, 3, ka, [6, 36, 18, 14, 18, 14, 18, 14, 18, 16, 18, 18, 18]);
-      var tot = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      kepala(a, 3, ka, [6, 34, 16, 13, 16, 13, 16, 13, 16, 14, 16, 14, 16, 16, 16, 38]);
+      var tot = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      var cekFn = global.djpmRealisasiDjpm && global.djpmRealisasiDjpm.cekRekap;
       var n = 4;
       data.layanan.forEach(function (x, i) {
+        var rt = x.retur || { orang: 0, rupiah: 0 };
         var nilai = [x.usulan.orang, x.usulan.rupiah, x.realisasi.orang, x.realisasi.rupiah, x.selisih.orang, x.selisih.rupiah, x.tidakDitemukan.orang, x.tidakDitemukan.rupiah,
-          x.diusulkanTidakTerealisasi, x.terealisasiTidakDiusulkan].map(angka);
-        isiBaris(a, n++, [i + 1, String(x.layanan), x.sudahImport ? 'SUDAH DIIMPORT' : 'BELUM DIIMPORT'].concat(nilai), [4, 6, 8, 10], x.sudahImport ? null : WARNA_BEDA);
+          rt.orang, rt.rupiah, x.diusulkanTidakTerealisasi, x.terealisasiTidakDiusulkan].map(angka);
+        var cek = cekFn ? cekFn(x, data.daftarPembayaranAda).excel : '-';
+        isiBaris(a, n++, [i + 1, String(x.layanan), x.sudahImport ? 'SUDAH DIIMPORT' : 'BELUM DIIMPORT'].concat(nilai, [cek]), [4, 6, 8, 10, 12], !x.sudahImport ? WARNA_BEDA : (/^PERIKSA/.test(cek) ? WARNA_PERIKSA : null));
+        bungkus(a, n - 1, ka.length);
         nilai.forEach(function (v, j) { tot[j] += v; });
       });
       a.mergeCells(n, 1, n, 3);
       a.getCell(n, 1).value = 'TOTAL';
-      tot.forEach(function (v, j) { var s = a.getCell(n, 4 + j); s.value = v; if ([1, 3, 5, 7].indexOf(j) >= 0) s.numFmt = '#,##0'; });
+      tot.forEach(function (v, j) { var s = a.getCell(n, 4 + j); s.value = v; if ([1, 3, 5, 7, 9].indexOf(j) >= 0) s.numFmt = '#,##0'; });
       totalBaris(a, n, ka.length);
       n += 2;
       if (!data.daftarPembayaranAda) catatan(a, n++, 'Daftar Pembayaran DJPM bulan ' + bulan + ' belum dibuat, jadi kolom usulan kosong.', ka.length);
       if (data.daftarPembayaranAda && data.daftarPembayaranPer) catatan(a, n++, 'Usulan dibaca dari daftar Pembayaran DJPM per ' + data.daftarPembayaranPer + '.', ka.length);
-      catatan(a, n++, 'Usulan = daftar Pembayaran DJPM bulan ini; realisasi = COCOK + LAYANAN BERBEDA dari berkas bank; dicocokkan lewat NIK. Baris tidak ditemukan tidak dihitung sebagai realisasi.', ka.length);
+      catatan(a, n++, 'Usulan = daftar Pembayaran DJPM bulan ini; realisasi = COCOK + LAYANAN BERBEDA dari berkas bank; dicocokkan lewat NIK. Baris tidak ditemukan dan retur tidak dihitung sebagai realisasi.', ka.length);
+      catatan(a, n++, 'Retur rek. Dinsos = uang yang gagal ditransfer dan kembali ke rekening kas Dinsos (orang = rupiah dibagi nominal layanan). Pemeriksaan: usulan - realisasi - retur harus nol, dan orangnya harus sama (lihat Daftar Selisih).', ka.length);
       a.views = [{ state: 'frozen', ySplit: 3 }];
       halaman(a);
 
       var b = wb.addWorksheet('Daftar Selisih');
-      var kb = ['NO', 'LAYANAN', 'JENIS SELISIH', 'NIK', 'NAMA', 'KECAMATAN', 'KELURAHAN', 'JUMLAH', 'CATATAN'];
+      var kb = ['NO', 'LAYANAN', 'JENIS SELISIH', 'NIK', 'NAMA', 'KECAMATAN', 'KELURAHAN', 'JUMLAH', 'CATATAN'];   // CATATAN: status retur + berkas layanan lain (diusulkan, belum terealisasi)
       judulSel(b, 'DAFTAR SELISIH USULAN DAN REALISASI DJPM BULAN ' + bulan + ' ' + TAHUN, kb.length);
-      kepala(b, 3, kb, [6, 36, 36, 20, 34, 22, 22, 16, 40]);
+      kepala(b, 3, kb, [6, 30, 32, 20, 32, 22, 22, 16, 48]);
       var r = 4, no = 0;
       data.layanan.forEach(function (x) {
         (x.daftarDiusulkanTidakTerealisasi || []).forEach(function (o) {
           isiBaris(b, r++, [++no, String(x.layanan), 'DIUSULKAN, BELUM TEREALISASI', String(o.nik || ''), String(o.nama || ''), String(o.kecamatan || ''), String(o.kelurahan || ''), angka(o.jumlah),
-            o.dibayarDi && o.dibayarDi.length ? 'dibayar di berkas ' + o.dibayarDi.join(', ') : ''], [7], null);
+            catatanOrang(o)], [7], null);
+          bungkus(b, r - 1, 9);
         });
         (x.daftarTerealisasiTidakDiusulkan || []).forEach(function (o) {
           isiBaris(b, r++, [++no, String(x.layanan), 'TEREALISASI, TIDAK DIUSULKAN', String(o.nik || ''), String(o.nama || ''), String(o.kecamatan || ''), String(o.kelurahan || ''), angka(o.jumlah), ''], [7], WARNA_BEDA);

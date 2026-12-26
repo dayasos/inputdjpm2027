@@ -264,3 +264,16 @@ dan status retur per nama (D4) ikut dikerjakan di R0. K1-K8 tab Rekap belum dija
   - Rekening kas: satu ubahan pada satu waktu (jawaban server tidak bisa tertukar urutannya); "Muat ulang" ikut memuat ulang daftar kas.
   - Server `ambilRealisasiDjpm`: keterangan RETUR dipasang di objek baris (tipe TS benar). Lihat tersimpan tidak menampilkan tanda PERIKSA (hanya diketahui saat dicocokkan).
 - Berikutnya: R0-c (Excel Bukti Salur + Rekap harus mengenal RETUR). JANGAN rilis R0-b tanpa R0-c, dan kas jangan disetel sebelum frontend tayang.
+
+### 10.8 R0-c (Excel Realisasi DJPM) - selesai lokal 2026-12-26
+- Bukti Salur: baris RETUR bukan penerima (tidak di daftar/JUMLAH TOTAL), catatan "Retur ke rekening kas Dinsos ... N orang, Rp"; Perlu Diperiksa hanya memuat RETUR yang bukan kelipatan nominal; Pembanding Usulan + baris Retur dan Sisa selisih belum terjelaskan, catatan status retur per orang.
+- Rekap Excel: kolom RETUR REK. DINSOS (orang, Rp), PEMERIKSAAN (aturan sama dengan layar lewat `djpmRealisasiDjpm.cekRekap`), TOTAL ikut retur; Daftar Selisih: catatan status retur.
+- Uji: layar 108 cek lulus, unit Excel 20/20, mutasi Excel 10 mutan semua tertangkap (2 awalnya lolos -> uji ditambah). Suite penuh: hanya 3 gagal lama + 1 uji waktu sandi (lulus bila sendiri); uji Excel lama diperbarui untuk kolom baru.
+- Tinjauan mendalam 2026-12-26 (perbaikan):
+  - Bukti Salur: baris "Rincian total: penerima + retur ke kas Dinsos + tidak ditemukan = total terbaca (sama/TIDAK sama dengan total berkas bank)", agar pembaca melihat mengapa JUMLAH TOTAL penerima lebih kecil dari total bank. Catatan retur menyebut bila jumlahnya bukan kelipatan nominal.
+  - Perlu Diperiksa: retur tak bulat tidak lagi diulang sebagai "NOMINAL BEDA DARI TARIF"; berlatar merah muda.
+  - Pembanding Usulan: baris "Pemeriksaan: ..." (aturan sama dengan layar).
+  - Cetak A4: teks Pemeriksaan/Catatan di kolom paling kanan kini dibungkus (sebelumnya bisa terpotong di luar area cetak); lebar kolom Rekap dirampingkan.
+  - Data karangan uji Excel lama tidak konsisten (total berkas 1.250.000 vs baris 1.300.000), tersingkap oleh baris rincian total; diperbaiki.
+  - Mutasi: 10 mutan tinjauan + 10 mutan R0-c diulang, semua tertangkap.
+- Berikutnya: R0-d tinjauan mendalam + rilis (migrasi 20261225170000, api v169, push + naikkan ?v=, Worker; masing-masing izin sendiri). Kas Dinsos baru diisi user SETELAH frontend tayang.

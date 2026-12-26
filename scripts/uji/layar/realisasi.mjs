@@ -457,6 +457,25 @@ try {
   await atur("realisasi-tanggal", "2027-11-24");
   await klik("#realisasi-simpan"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1200);
   cek("R0 rekap: jumlah orang & rupiah pas tetapi orangnya berbeda (1 cair tanpa usulan) = '◐ ... orangnya berbeda', bukan ✓", /◐ jumlah sesuai, tetapi orangnya berbeda/.test(await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent")) && !/✓/.test(await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent")), await js("[...document.querySelectorAll('#realisasi-rekap .realisasi-cek')][0].textContent"));
+  // ---- R0-c: Excel mengenal RETUR
+  const nU0 = await js("window.__unduhan.length");
+  await klikTombolTeks("#realisasi-daftar", "Unduh Excel");
+  await tungguSampai("window.__unduhan.length > " + nU0 + " && /^Bukti Salur/.test(window.__namaUnduh)", "unduhan Bukti Salur (retur)", 80);
+  const bsR = await bacaUnduhan();
+  const barisRek = (lembar) => lembar.filter((r) => r.some((v) => String(v) === "10001020227884"));
+  cek("R0-c Bukti Salur: baris RETUR TIDAK menjadi penerima (tanpa baris rekening kas); JUMLAH TOTAL = 2 penerima Rp800.000", barisRek(bsR.a).length === 0 && bsR.a.find((r) => /^JUMLAH TOTAL \(2 orang\)/.test(String(r[0])))[7] === 800000, JSON.stringify(bsR.a));
+  cek("  catatan 'Retur ke rekening kas Dinsos ... 1 orang, Rp 400.000' ada di bawah tabel", bsR.a.some((r) => /Retur ke rekening kas Dinsos \(bukan penerima.*1 orang, Rp 400\.000/.test(String(r[0]))), JSON.stringify(bsR.a.slice(-5)));
+  cek("  Perlu Diperiksa: baris RETUR yang kelipatan nominal TIDAK masuk (hanya baris dikenali dari daftar Pembayaran)", !bsR.b.some((r) => /RETUR/.test(String(r[5]))) && bsR.b.some((r) => /DIKENALI DARI DAFTAR PEMBAYARAN/.test(String(r[1]))), JSON.stringify(bsR.b));
+  cek("  Pembanding Usulan: baris 'Retur ke kas Dinsos' + 'Sisa selisih', dan status retur per orang (WARGA 4 sudah dibayar ulang; WARGA DUA periksa)", /Retur ke kas Dinsos \(rek\. Dinsos\)/.test(JSON.stringify(bsR.c)) && /Sisa selisih belum terjelaskan/.test(JSON.stringify(bsR.c)) && /Retur: sudah dibayar ulang/.test(JSON.stringify(bsR.c)) && /Tidak ada di Data Retur: periksa/.test(JSON.stringify(bsR.c)), JSON.stringify(bsR.c));
+  const nU1 = await js("window.__unduhan.length");
+  await klik("#realisasi-unduh-rekap");
+  await tungguSampai("window.__unduhan.length > " + nU1 + " && /^Rekap Realisasi/.test(window.__namaUnduh)", "unduhan Rekap (retur)", 80);
+  const rkR = await bacaUnduhan();
+  const kepalaRk = rkR.a.find((r) => r[1] === "LAYANAN") || [];
+  const barisBilal = rkR.a.find((r) => r[1] === "BILAL JENAZAH") || [];
+  cek("R0-c Rekap Excel: kolom RETUR (orang, Rp) dan PEMERIKSAAN; Bilal retur 1 orang Rp400.000 dan pemeriksaan 'orangnya berbeda'", kepalaRk.includes("RETUR REK. DINSOS (ORANG)") && kepalaRk.includes("PEMERIKSAAN") && barisBilal[kepalaRk.indexOf("RETUR REK. DINSOS (ORANG)") + 1 - 1] === 1 && barisBilal[kepalaRk.indexOf("RETUR REK. DINSOS (RP)") ] === 400000 && /^PERIKSA: jumlah sesuai, tetapi orangnya berbeda/.test(String(barisBilal[kepalaRk.indexOf("PEMERIKSAAN")])), JSON.stringify(rkR.a.slice(0, 7)));
+  cek("  baris TOTAL menjumlahkan retur dan Imam (berkas belum diimport... diimport tanpa kas) punya pemeriksaan teks", (rkR.a.find((r) => r[0] === "TOTAL") || [])[kepalaRk.indexOf("RETUR REK. DINSOS (RP)")] === 400000, JSON.stringify(rkR.a.find((r) => r[0] === "TOTAL")));
+  cek("  Daftar Selisih: kolom catatan memuat status retur (WARGA 4 'Retur: sudah dibayar ulang')", rkR.b.some((r) => /WARGA 4/.test(String(r[4])) && /Retur: sudah dibayar ulang/.test(String(r[8]))), JSON.stringify(rkR.b));
   // satu ubahan kas pada satu waktu: klik Tambah dua kali cepat (server lambat) = satu permintaan + pesan tunggu
   await bersihToast(); await isiKas("99900002000001", "");
   lambat.set("simpanRekeningKasRealisasi", 1200);
@@ -474,6 +493,13 @@ try {
   await atur("realisasi-layanan", "BILAL JENAZAH");
   await proses();
   cek("R0 retur bukan kelipatan nominal: peringatan 'BUKAN kelipatan' dan baris RETUR ikut 'perlu diperiksa'", /BUKAN kelipatan/.test(await js("document.getElementById('realisasi-hasil').textContent")) && await (async () => { await klik("#realisasi-saring"); const ada = await js("[...document.querySelectorAll('#realisasi-isi tr')].map((tr) => tr.children[4].textContent).join('|')"); await klik("#realisasi-saring"); return ada === "RETUR"; })());
+  await atur("realisasi-tanggal", "2027-11-24");
+  await klik("#realisasi-simpan"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1200);
+  const nU2 = await js("window.__unduhan.length");
+  await klikTombolTeks("#realisasi-daftar", "Unduh Excel");
+  await tungguSampai("window.__unduhan.length > " + nU2 + " && /^Bukti Salur/.test(window.__namaUnduh)", "unduhan Bukti Salur retur tak bulat", 80);
+  const bsNb = await bacaUnduhan();
+  cek("R0-c Excel: retur bukan kelipatan nominal MASUK lembar Perlu Diperiksa dengan alasannya (baris RETUR, bukan penerima)", bsNb.b.some((r) => /RETUR KE KAS DINSOS: JUMLAH BUKAN KELIPATAN NOMINAL LAYANAN/.test(String(r[1])) && String(r[5]) === "RETUR") && !bsNb.a.some((r) => r.some((v) => String(v) === "10001020227884")), JSON.stringify(bsNb.b));
   // rekening kas yang ternyata juga rekening penerima (mis. salah ketik / data berubah): ditandai PERIKSA dan ikut 'perlu diperiksa'
   const kasAsli = KAS; KAS = [{ nomorRekening: "99900000000001", keterangan: "SALAH" }];
   await pilihBerkas({ baris: [["99900000000001", "WARGA SATU", "400,000.00"], ["99900000000002", "WARGA DUA", "400,000.00"]], total: "800,000.00" });
@@ -490,7 +516,7 @@ try {
   await klikTombolTeks("#realisasi-kas-daftar", "Hapus"); await tidur(500);
   cek("R0 kas: Hapus meminta konfirmasi; Batal = tetap ada", await dialogTampil() && /Hapus rekening kas/.test(await teks("#modal-konfirm-judul")) && (await klik("#modal-konfirm-btn-batal")) && KAS.length === 1);
   await klikTombolTeks("#realisasi-kas-daftar", "Hapus"); await tidur(500); await klik("#modal-konfirm-btn-ya"); await tidur(1000);
-  cek("  Ya: kas terhapus, daftar kembali kosong, realisasi tersimpan TIDAK berubah (Retur 1 orang tetap)", KAS.length === 0 && /Belum ada rekening kas/.test(await teks("#realisasi-kas-daftar")) && /BILAL JENAZAH 2 Rp 800\.000 1 orang \/ Rp 400\.000/.test(await barisTeks("#realisasi-daftar")), await barisTeks("#realisasi-daftar"));
+  cek("  Ya: kas terhapus, daftar kembali kosong, realisasi tersimpan TIDAK berubah (Retur 1 orang tetap)", KAS.length === 0 && /Belum ada rekening kas/.test(await teks("#realisasi-kas-daftar")) && /BILAL JENAZAH 1 Rp 400\.000 1 orang \/ Rp 500\.000/.test(await barisTeks("#realisasi-daftar")), await barisTeks("#realisasi-daftar"));
   // batas 5 rekening
   for (let i = 0; i < 5; i++) { await isiKas("9990000100000" + i + "1", "uji " + i); await klik("#realisasi-kas-tambah"); await tungguSampai("document.querySelectorAll('#realisasi-kas-daftar .realisasi-kas-baris').length === " + (i + 1), "kas ke-" + (i + 1)); }
   cek("R0 kas: sampai batas 5 rekening tombol Tambah dimatikan", KAS.length === 5 && await js("document.getElementById('realisasi-kas-tambah').disabled"), String(KAS.length));

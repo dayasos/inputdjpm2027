@@ -26,7 +26,7 @@ const B = (urutan, o) => ({
   urutan, nomorRekening: "00000000000000", namaBank: "", jumlah: 300000, hasil: "COCOK", nik: "", nama: "", layananPenerima: "IMAM MASJID",
   kecamatan: "MEDAN KOTA", kelurahan: "KEL A", gandaDiBerkas: false, bedaTarif: false, namaBerbeda: false, ...o,
 });
-const KEPALA = { namaBerkas: "contoh.xlsx", totalBerkas: 1250000, totalTerbaca: 1250000, tanggalCair: "2027-03-05", dibuatOleh: "admin-uji" };
+const KEPALA = { namaBerkas: "contoh.xlsx", totalBerkas: 1300000, totalTerbaca: 1300000, tanggalCair: "2027-03-05", dibuatOleh: "admin-uji" };
 const BARIS = [
   B(1, { nomorRekening: "00123456789012", namaBank: "WARGA SATU", nik: "9990000000000001", nama: "WARGA SATU", kecamatan: "MEDAN TUNTUNGAN", kelurahan: "KEL B" }),
   B(2, { nomorRekening: "11111111111111", namaBank: "X", nik: "9990000000000002", nama: "=HYPERLINK(\"x\")", kecamatan: "MEDAN BARAT", kelurahan: "KEL C" }),
@@ -65,11 +65,12 @@ test("Bukti Salur: hanya penerima (tanpa TIDAK DITEMUKAN), urut kecamatan-kelura
   assert.equal(nilai(ws, 8, 1), "JUMLAH TOTAL (4 orang)");
   assert.equal(nilai(ws, 8, 8), 300000 + 400000 + 250000 + 300000);
   assert.equal(nilai(ws, 4, 9), "05-03-2027");
-  // catatan di bawah total: tidak ditemukan + total berkas bank
-  const teks = [10, 11, 12].map((r) => String(nilai(ws, r, 1)));
+  // catatan di bawah total: tidak ditemukan + rincian total + total berkas bank + keterangan kuning
+  const teks = [10, 11, 12, 13].map((r) => String(nilai(ws, r, 1)));
   assert.ok(teks[0].includes("1 baris") && teks[0].includes("50.000"), teks[0]);
-  assert.ok(teks[1].includes("1.250.000") && teks[1].includes("contoh.xlsx"), teks[1]);
-  assert.ok(teks[2].toLowerCase().includes("kuning"), teks[2]);
+  assert.equal(teks[1], "Rincian total: penerima Rp 1.250.000 + retur ke kas Dinsos Rp 0 + tidak ditemukan Rp 50.000 = Rp 1.300.000 (sama dengan total di berkas bank).");
+  assert.ok(teks[2].includes("1.300.000") && teks[2].includes("contoh.xlsx"), teks[2]);
+  assert.ok(teks[3].toLowerCase().includes("kuning"), teks[3]);
 });
 
 test("Bukti Salur: NIK dan rekening TEKS (nol di depan utuh), nominal angka, teks mirip rumus tetap teks", async () => {
@@ -126,7 +127,8 @@ test("Perlu Diperiksa: tulis 'Tidak ada' bila semuanya bersih", async () => {
 
 test("Bukti Salur: tanpa baris total di berkas dinyatakan tegas", async () => {
   const ws = (await baca(await X.susunBuktiSalur({ ...DATA, kepala: { ...KEPALA, totalBerkas: null } }))).getWorksheet("Bukti Salur");
-  assert.ok(String(nilai(ws, 11, 1)).includes("tidak ada baris total"));
+  assert.ok(String(nilai(ws, 12, 1)).includes("tidak ada baris total"));
+  assert.ok(String(nilai(ws, 11, 1)).endsWith("= Rp 1.300.000."), String(nilai(ws, 11, 1)));   // tanpa total berkas: rincian tanpa perbandingan
 });
 
 test("Pembanding Usulan: ringkasan + dua daftar + catatan dibayar di layanan lain", async () => {
@@ -173,12 +175,92 @@ test("Rekap: lembar, kolom, baris per layanan, total, penanda belum diimport", a
   const ws = wb.getWorksheet("Rekap per Layanan");
   assert.equal(nilai(ws, 1, 1), "REKAP REALISASI DJPM BULAN MARET 2027");
   assert.equal(nilai(ws, 3, 2), "LAYANAN");
-  assert.deepEqual(baris(ws, 4, 13), [1, "BILAL JENAZAH", "SUDAH DIIMPORT", 2, 600000, 2, 600000, 0, 0, 0, 0, 0, 0]);
-  assert.deepEqual(baris(ws, 5, 13), [2, "IMAM MASJID", "SUDAH DIIMPORT", 5, 1500000, 4, 1350000, -1, -150000, 1, 50000, 2, 1]);
+  assert.deepEqual(baris(ws, 4, 16), [1, "BILAL JENAZAH", "SUDAH DIIMPORT", 2, 600000, 2, 600000, 0, 0, 0, 0, 0, 0, 0, 0, "-"]);
+  assert.deepEqual(baris(ws, 5, 16), [2, "IMAM MASJID", "SUDAH DIIMPORT", 5, 1500000, 4, 1350000, -1, -150000, 1, 50000, 0, 0, 2, 1, "-"]);
   assert.equal(nilai(ws, 6, 3), "BELUM DIIMPORT");
   assert.equal(ws.getCell(6, 2).fill.fgColor.argb, "FFFEF3C7");
   assert.equal(nilai(ws, 7, 1), "TOTAL");
-  assert.deepEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map((k) => nilai(ws, 7, k)), [10, 3900000, 6, 1950000, -4, -1950000, 1, 50000, 5, 1]);
+  assert.deepEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((k) => nilai(ws, 7, k)), [10, 3900000, 6, 1950000, -4, -1950000, 1, 50000, 0, 0, 5, 1]);
+});
+
+test("Rekap: kolom RETUR rek. Dinsos + PEMERIKSAAN (aturan pemeriksaan dari layar), dijumlahkan di TOTAL; baris PERIKSA berlatar merah muda", async () => {
+  globalThis.djpmRealisasiDjpm = { cekRekap: (x) => ({ excel: x.layanan === "BILAL JENAZAH" ? "SESUAI: selisih = retur (4 orang)" : "PERIKSA: contoh" }) };
+  try {
+    const data = { ...REKAP_BULAN, layanan: [
+      LAY("BILAL JENAZAH", { retur: { baris: 1, orang: 4, rupiah: 1600000, bulat: true } }),
+      LAY("IMAM MASJID", { retur: { baris: 1, orang: 2, rupiah: 600000, bulat: true } }),
+    ] };
+    const ws = (await baca(await X.susunRekap(data))).getWorksheet("Rekap per Layanan");
+    assert.equal(nilai(ws, 3, 12), "RETUR REK. DINSOS (ORANG)");
+    assert.equal(nilai(ws, 3, 13), "RETUR REK. DINSOS (RP)");
+    assert.equal(nilai(ws, 3, 16), "PEMERIKSAAN");
+    assert.deepEqual([12, 13, 16].map((k) => nilai(ws, 4, k)), [4, 1600000, "SESUAI: selisih = retur (4 orang)"]);
+    assert.deepEqual([12, 13, 16].map((k) => nilai(ws, 5, k)), [2, 600000, "PERIKSA: contoh"]);
+    assert.deepEqual([12, 13].map((k) => nilai(ws, 6, k)), [6, 2200000]);
+    assert.equal(ws.getCell(4, 13).numFmt, "#,##0");
+    assert.equal(ws.getCell(6, 13).numFmt, "#,##0");   // baris TOTAL juga berformat ribuan
+    assert.equal(ws.getCell(5, 16).alignment.wrapText, true);   // teks pemeriksaan dibungkus (tidak terpotong saat dicetak)
+    assert.equal(ws.getCell(5, 2).fill.fgColor.argb, "FFFDE2E2");
+    assert.notEqual(ws.getCell(4, 2).fill && ws.getCell(4, 2).fill.fgColor && ws.getCell(4, 2).fill.fgColor.argb, "FFFDE2E2");
+  } finally { delete globalThis.djpmRealisasiDjpm; }
+});
+
+test("Bukti Salur: baris RETUR bukan penerima (tidak di daftar/total), ada catatan retur; retur tak bulat masuk Perlu Diperiksa", async () => {
+  const bs = [
+    B(1, { hasil: "COCOK", nik: "9990000000000001", nama: "WARGA SATU", nomorRekening: "99900000000001", jumlah: 400000 }),
+    B(2, { hasil: "RETUR", nomorRekening: "10001020227884", jumlah: 1600000 }),
+    B(3, { hasil: "RETUR", nomorRekening: "10001020227884", jumlah: 500000, bedaTarif: true }),
+  ];
+  const wb = await baca(await X.susunBuktiSalur({ ...DATA, layanan: "BILAL JENAZAH", baris: bs, retur: { baris: 2, orang: 5, rupiah: 2100000, bulat: false }, rekap: null, daftarPembayaranAda: false }));
+  const a = wb.getWorksheet("Bukti Salur");
+  const semua = []; a.eachRow((r) => semua.push(r.values.slice(1).join("|")));
+  assert.ok(!semua.some((s) => s.includes("10001020227884")), semua.join("\n"));
+  assert.ok(semua.some((s) => /^JUMLAH TOTAL \(1 orang\)/.test(s) && s.includes("400000")), semua.join("\n"));
+  assert.ok(semua.some((s) => s.includes("Retur ke rekening kas Dinsos (bukan penerima") && s.includes("5 orang, Rp 2.100.000") && s.includes("BUKAN kelipatan nominal")), semua.join("\n"));
+  // rincian total: penerima + retur + tidak ditemukan = total terbaca, dibandingkan dengan total berkas (DATA: 1.300.000 -> tidak sama di data karangan ini)
+  assert.ok(semua.some((s) => s.includes("Rincian total: penerima Rp 400.000 + retur ke kas Dinsos Rp 2.100.000 + tidak ditemukan Rp 0 = Rp 2.500.000 (TIDAK sama dengan total di berkas bank Rp 1.300.000).")), semua.join("\n"));
+  const p = wb.getWorksheet("Perlu Diperiksa");
+  const periksa = []; p.eachRow((r, i) => { if (i >= 4) periksa.push(r.values.slice(1).join("|")); });
+  assert.equal(periksa.length, 1, periksa.join("\n"));
+  assert.ok(periksa[0].includes("RETUR KE KAS DINSOS: JUMLAH BUKAN KELIPATAN NOMINAL LAYANAN") && periksa[0].includes("|500000|RETUR|"), periksa[0]);
+  assert.ok(!periksa[0].includes("NOMINAL BEDA DARI TARIF"), "alasan retur tidak diulang sebagai beda tarif: " + periksa[0]);
+  assert.equal(p.getCell(4, 2).fill.fgColor.argb, "FFFDE2E2");
+});
+
+test("Bukti Salur: rincian total sama dengan total berkas -> '(sama dengan total di berkas bank)'; tanpa retur & tidak ditemukan -> tanpa rincian", async () => {
+  const bs = [B(1, { hasil: "COCOK", nik: "9990000000000001", nama: "WARGA SATU", jumlah: 400000 }), B(2, { hasil: "RETUR", nomorRekening: "10001020227884", jumlah: 800000 })];
+  const ws = (await baca(await X.susunBuktiSalur({ ...DATA, kepala: { ...KEPALA, totalBerkas: 1200000 }, baris: bs, retur: { baris: 1, orang: 2, rupiah: 800000, bulat: true }, rekap: null, daftarPembayaranAda: false }))).getWorksheet("Bukti Salur");
+  const semua = []; ws.eachRow((r) => semua.push(r.values.slice(1).join("|")));
+  assert.ok(semua.some((s) => s.includes("= Rp 1.200.000 (sama dengan total di berkas bank).")), semua.join("\n"));
+  assert.ok(!semua.some((s) => s.includes("BUKAN kelipatan")), semua.join("\n"));
+  const ws2 = (await baca(await X.susunBuktiSalur({ ...DATA, baris: [bs[0]], retur: { baris: 0, orang: 0, rupiah: 0, bulat: true }, rekap: null, daftarPembayaranAda: false }))).getWorksheet("Bukti Salur");
+  const semua2 = []; ws2.eachRow((r) => semua2.push(r.values.slice(1).join("|")));
+  assert.ok(!semua2.some((s) => s.includes("Rincian total") || s.includes("Retur ke rekening kas")), semua2.join("\n"));
+});
+
+test("Pembanding & Daftar Selisih: baris retur + sisa tanpa penjelasan, dan catatan status retur per orang", async () => {
+  globalThis.djpmRealisasiDjpm = { cekRekap: () => ({ excel: "SESUAI: selisih = retur (1 orang)" }), teksStatusRetur: (o) => ({ teks: o.retur.laporan ? "Retur: " + o.retur.laporan : "Tidak ada di Data Retur: periksa" }) };
+  try {
+    const rinci = LAY("BILAL JENAZAH", { retur: { baris: 1, orang: 1, rupiah: 400000, bulat: true }, sisaTanpaPenjelasan: { orang: 0, rupiah: 0 },
+      daftarDiusulkanTidakTerealisasi: [
+        { nik: "9990000000000010", nama: "USUL SATU", kecamatan: "K", kelurahan: "L", jumlah: 400000, dibayarDi: ["IMAM MASJID"], retur: { dataRetur: true, laporan: "SUDAH DIBAYARKAN" } },
+        { nik: "9990000000000011", nama: "USUL DUA", kecamatan: "K", kelurahan: "L", jumlah: 400000, dibayarDi: [], retur: { dataRetur: false, laporan: null } },
+      ], daftarTerealisasiTidakDiusulkan: [] });
+    const u = (await baca(await X.susunBuktiSalur({ ...DATA, rekap: rinci }))).getWorksheet("Pembanding Usulan");
+    const teks = []; u.eachRow((r) => teks.push(r.values.slice(1).join("|")));
+    const j = teks.join("\n");
+    assert.ok(j.includes("Retur ke kas Dinsos (rek. Dinsos)|1|||400000") || /Retur ke kas Dinsos \(rek\. Dinsos\)\|1/.test(j), j);
+    assert.ok(/Sisa selisih belum terjelaskan[^\n]*\|0/.test(j), j);
+    assert.ok(j.includes("USUL SATU|K|L|400000|Retur: SUDAH DIBAYARKAN; dibayar di berkas IMAM MASJID"), j);
+    assert.ok(j.includes("USUL DUA|K|L|400000|Tidak ada di Data Retur: periksa"), j);
+    assert.ok(j.includes("Pemeriksaan: SESUAI: selisih = retur (1 orang)"), j);
+    const ds = (await baca(await X.susunRekap({ ...REKAP_BULAN, layanan: [rinci] }))).getWorksheet("Daftar Selisih");
+    assert.equal(nilai(ds, 4, 9), "Retur: SUDAH DIBAYARKAN; dibayar di berkas IMAM MASJID");
+    assert.equal(nilai(ds, 5, 9), "Tidak ada di Data Retur: periksa");
+    assert.equal(ds.getCell(4, 9).alignment.wrapText, true);
+    const barisUsul = []; u.eachRow((r, i) => { if (String(r.values[3]) === "USUL SATU") barisUsul.push(i); });
+    assert.equal(u.getCell(barisUsul[0], 7).alignment.wrapText, true);
+  } finally { delete globalThis.djpmRealisasiDjpm; }
 });
 
 test("Rekap: Daftar Selisih memuat selisih semua layanan dengan jenis & catatan", async () => {

@@ -702,7 +702,7 @@
       if (!ambil || !ambil.sukses) throw new Error((ambil && ambil.pesan) || 'Gagal memuat realisasi.');
       if (!rekap || !rekap.sukses) throw new Error((rekap && rekap.pesan) || 'Gagal memuat pembanding usulan.');
       var x = rekap.layanan.filter(function (l) { return l.layanan === layanan; })[0] || null;
-      return X.susunBuktiSalur({ bulan: ambil.bulan, layanan: ambil.layanan, kepala: ambil.kepala, baris: ambil.baris, rekap: x, daftarPembayaranAda: !!rekap.daftarPembayaranAda, daftarPembayaranPer: waktuIndo(rekap.daftarPembayaranPer) }).then(function (isi) {
+      return X.susunBuktiSalur({ bulan: ambil.bulan, layanan: ambil.layanan, kepala: ambil.kepala, baris: ambil.baris, retur: ambil.retur, rekap: x, daftarPembayaranAda: !!rekap.daftarPembayaranAda, daftarPembayaranPer: waktuIndo(rekap.daftarPembayaranPer) }).then(function (isi) {
         if (gen !== generasi) return null;
         X.simpanBerkas(isi, X.namaBerkasBuktiSalur(ambil.layanan, ambil.bulan));
         pulihkanTombol(btn);
@@ -810,16 +810,17 @@
    * "diusulkan belum terealisasi" = jumlah orang retur. Tanpa daftar Pembayaran atau tanpa berkas bank, tidak ada yang diperiksa.
    */
   function cekRekap(x, daftarAda) {
-    if (!x.sudahImport || !daftarAda || !x.sisaTanpaPenjelasan) return { teks: '-', kelas: 'text-slate-400' };
+    if (!x.sudahImport || !daftarAda || !x.sisaTanpaPenjelasan) return { teks: '-', kelas: 'text-slate-400', excel: '-' };
     var s = x.sisaTanpaPenjelasan;
     var rt = x.retur || { baris: 0, orang: 0, rupiah: 0, bulat: true };
     if (s.orang !== 0 || s.rupiah !== 0) {
-      return { teks: '⚠ ' + (s.orang > 0 ? '+' : '') + s.orang + ' orang / ' + (s.rupiah > 0 ? '+' : '') + rp(s.rupiah) + ' belum terjelaskan' + (rt.bulat ? '' : '; jumlah retur bukan kelipatan nominal'), kelas: 'text-rose-700' };
+      return { teks: '⚠ ' + (s.orang > 0 ? '+' : '') + s.orang + ' orang / ' + (s.rupiah > 0 ? '+' : '') + rp(s.rupiah) + ' belum terjelaskan' + (rt.bulat ? '' : '; jumlah retur bukan kelipatan nominal'), kelas: 'text-rose-700',
+        excel: 'PERIKSA: ' + (s.orang > 0 ? '+' : '') + s.orang + ' orang / ' + (s.rupiah > 0 ? '+' : '') + rp(s.rupiah) + ' belum terjelaskan' + (rt.bulat ? '' : '; jumlah retur bukan kelipatan nominal') };
     }
     var orangPas = x.terealisasiTidakDiusulkan === 0 && x.diusulkanTidakTerealisasi === rt.orang;
-    if (!orangPas) return { teks: '◐ jumlah sesuai, tetapi orangnya berbeda: lihat Rincian', kelas: 'text-amber-700' };
-    if (!rt.bulat) return { teks: '◐ jumlah sesuai, tetapi jumlah retur bukan kelipatan nominal', kelas: 'text-amber-700' };
-    return rt.baris ? { teks: '✓ selisih = retur (' + rt.orang + ' orang)', kelas: 'text-emerald-700' } : { teks: '✓ sesuai', kelas: 'text-emerald-700' };
+    if (!orangPas) return { teks: '◐ jumlah sesuai, tetapi orangnya berbeda: lihat Rincian', kelas: 'text-amber-700', excel: 'PERIKSA: jumlah sesuai, tetapi orangnya berbeda (lihat Daftar Selisih)' };
+    if (!rt.bulat) return { teks: '◐ jumlah sesuai, tetapi jumlah retur bukan kelipatan nominal', kelas: 'text-amber-700', excel: 'PERIKSA: jumlah sesuai, tetapi jumlah retur bukan kelipatan nominal' };
+    return rt.baris ? { teks: '✓ selisih = retur (' + rt.orang + ' orang)', kelas: 'text-emerald-700', excel: 'SESUAI: selisih = retur (' + rt.orang + ' orang)' } : { teks: '✓ sesuai', kelas: 'text-emerald-700', excel: 'SESUAI' };
   }
 
   /** Status retur seorang penerima yang diusulkan tetapi tidak ada di berkas bank layanan ini (D4). */
@@ -879,6 +880,9 @@
 
   global.djpmRealisasiDjpm = {
     kosongkan: kosongkan,
+    // Dipakai penyusun Excel supaya aturan pemeriksaan retur SAMA dengan layar.
+    cekRekap: cekRekap,
+    teksStatusRetur: teksStatusRetur,
     /** Dipanggil tiap sub-tab dibuka: bangun sekali, segarkan daftar tersimpan dan rekap. */
     buka: function (wadah) {
       if (!el.daftar) bangun(wadah);
