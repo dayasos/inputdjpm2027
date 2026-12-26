@@ -1,5 +1,6 @@
 // Menu "Pembayaran" bertab (khusus Admin Utama): tab "Pembayaran" (isi lama halaman Tools, dipindah UTUH) dan tab "Realisasi" (BARU) yang punya
 // sub-tab "Realisasi DJPM" dan "Realisasi BPJS TK". Rencana: plans/plan-realisasi.md (bagian 4.1, 6.3).
+// Tab ketiga "Rekap" (violet) memuat app-rekap-pembayaran.js saat dibuka. Rencana: plans/plan-rekap-pembayaran.md (bagian 11.5).
 // Dimuat malas untuk Admin Utama lewat SKRIP_PER_PERAN di app-pesan-periode.js. Bilah tab dibangun di sini supaya index.html tidak bertambah baris.
 // Anak panel #panel-tools yang sudah ada DIPINDAHKAN (bukan disalin) ke wadah tab Pembayaran: id `tools-*`, onclick, dan referensi elemen di
 // app-transaksi.js tetap berlaku, dan pembaruan realtime bagian Pembayaran (app-admin.js) tetap bekerja. app-transaksi.js / app-core.js tidak diubah.
@@ -11,16 +12,18 @@
   var ID_PANEL = 'panel-tools';
   // [kunci, judul, warna]. Warna (keputusan R9): Pembayaran = sky, Realisasi = emerald; sub-tab DJPM = emerald, BPJS TK = cyan.
   // Kelasnya ditulis LENGKAP (jangan dirangkai) agar terbaca oleh pembangun CSS Tailwind.
-  var TAB = [['pembayaran', 'Pembayaran', 'sky'], ['realisasi', 'Realisasi', 'emerald']];
+  var TAB = [['pembayaran', 'Pembayaran', 'sky'], ['realisasi', 'Realisasi', 'emerald'], ['rekap', 'Rekap', 'violet']];
   var SUB = [['djpm', 'Realisasi DJPM', 'emerald'], ['bpjs', 'Realisasi BPJS TK', 'cyan']];
   var WARNA = {
     sky: { aktif: ['bg-sky-600', 'text-white', 'border-sky-600', 'shadow-sm'], diam: ['bg-sky-50', 'text-sky-700', 'border-sky-200', 'hover:bg-sky-100'] },
     emerald: { aktif: ['bg-emerald-600', 'text-white', 'border-emerald-600', 'shadow-sm'], diam: ['bg-emerald-50', 'text-emerald-700', 'border-emerald-200', 'hover:bg-emerald-100'] },
+    violet: { aktif: ['bg-violet-600', 'text-white', 'border-violet-600', 'shadow-sm'], diam: ['bg-violet-50', 'text-violet-700', 'border-violet-200', 'hover:bg-violet-100'] },
     cyan: { aktif: ['bg-cyan-600', 'text-white', 'border-cyan-600', 'shadow-sm'], diam: ['bg-cyan-50', 'text-cyan-700', 'border-cyan-200', 'hover:bg-cyan-100'] }
   };
   var SUBJUDUL = {
     pembayaran: 'Khusus Admin Utama. Buat & unduh data pembayaran per bulan, kelola pejabat penandatangan.',
-    realisasi: 'Khusus Admin Utama. Impor bukti salur dari bank atau invoice BPJS TK, lalu bandingkan dengan data yang diusulkan.'
+    realisasi: 'Khusus Admin Utama. Impor bukti salur dari bank atau invoice BPJS TK, lalu bandingkan dengan data yang diusulkan.',
+    rekap: 'Khusus Admin Utama. Rekapitulasi pembayaran DJPM dan iuran BPJS TK per bulan, lengkap dengan pemeriksaan otomatis.'
   };
 
   var panel = null;
@@ -28,6 +31,7 @@
   var subAktif = 'djpm';
   var memuatDjpm = false;
   var memuatBpjs = false;
+  var memuatRekap = false;
   var subjudul = null;
   var adaPanelRealisasi = false;
 
@@ -104,6 +108,20 @@
     if (window.XLSX) pembaca(); else muatSkrip('/js/vendor/xlsx.full.min.js', pembaca, gagal);
   }
 
+  function bukaRekap() {
+    var wadah = el('rekap-isi');
+    if (!wadah) return;
+    if (window.djpmRekapPembayaran) { window.djpmRekapPembayaran.buka(wadah); return; }
+    if (memuatRekap) return;
+    memuatRekap = true;
+    wadah.textContent = 'Memuat...';
+    muatSkrip('/js/app-rekap-pembayaran.js', function () {
+      memuatRekap = false;
+      wadah.textContent = '';
+      if (window.djpmRekapPembayaran && peranUtama() && panelTerbuka() && tabAktif === 'rekap') window.djpmRekapPembayaran.buka(wadah);
+    }, function () { memuatRekap = false; wadah.textContent = 'Gagal memuat halaman Rekap. Periksa koneksi, lalu klik tombol Rekap lagi.'; });
+  }
+
   function pilihSub(kunci, tanpaBuka) {
     subAktif = kunci;
     SUB.forEach(function (s) {
@@ -128,6 +146,7 @@
     });
     if (subjudul) subjudul.textContent = SUBJUDUL[kunci];
     if (kunci === 'realisasi') pilihSub(subAktif);
+    if (kunci === 'rekap') bukaRekap();
   }
 
   function bangun() {
@@ -166,9 +185,16 @@
     realisasi.appendChild(djpm);
     realisasi.appendChild(bpjs);
 
+    var rekap = buat('div', 'hidden');
+    rekap.id = 'tools-halaman-rekap';
+    var isiRekap = buat('div', 'text-sm text-slate-600');
+    isiRekap.id = 'rekap-isi';
+    rekap.appendChild(isiRekap);
+
     panel.appendChild(nav);
     panel.appendChild(pembayaran);
     panel.appendChild(realisasi);
+    panel.appendChild(rekap);
     adaPanelRealisasi = true;
 
     // Subjudul di kepala halaman mengikuti tab yang dibuka.
@@ -182,6 +208,7 @@
   function kosongkan() {
     if (window.djpmRealisasiDjpm && typeof window.djpmRealisasiDjpm.kosongkan === 'function') window.djpmRealisasiDjpm.kosongkan();
     if (window.djpmRealisasiBpjs && typeof window.djpmRealisasiBpjs.kosongkan === 'function') window.djpmRealisasiBpjs.kosongkan();
+    if (window.djpmRekapPembayaran && typeof window.djpmRekapPembayaran.kosongkan === 'function') window.djpmRekapPembayaran.kosongkan();
     tabAktif = 'pembayaran';
     subAktif = 'djpm';
     if (adaPanelRealisasi) { pilihSub('djpm', true); pilihTab('pembayaran'); }
@@ -197,6 +224,7 @@
       var terbuka = panelTerbuka();
       if (terbuka && !terbukaSebelumnya && peranUtama() && tabAktif === 'realisasi' && subAktif === 'djpm') bukaDjpm();
       if (terbuka && !terbukaSebelumnya && peranUtama() && tabAktif === 'realisasi' && subAktif === 'bpjs') bukaBpjs();
+      if (terbuka && !terbukaSebelumnya && peranUtama() && tabAktif === 'rekap') bukaRekap();
       terbukaSebelumnya = terbuka;
     }).observe(panel, { attributes: true, attributeFilter: ['class'] });
     var sidikTerakhir = sidikAkun();

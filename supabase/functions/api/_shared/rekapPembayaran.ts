@@ -48,7 +48,8 @@ const angka = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
-const rupiahId = (n: number): string => "Rp" + Math.round(n).toLocaleString("id-ID");
+/** Rupiah untuk teks peringatan, sama dengan penulisan di layar: "Rp 1.200.000", negatif "-Rp 300.000". */
+const rupiahId = (n: number): string => (n < 0 ? "-" : "") + "Rp " + Math.abs(Math.round(n)).toLocaleString("id-ID");
 
 /** Persen DIPOTONG (bukan dibulatkan) dua desimal: 99,999% tidak boleh tampil 100%. null bila pembagi 0. */
 export function persenPotong(bagian: number, dasar: number): number | null {
@@ -177,8 +178,9 @@ export function susunRekap(m: MasukanRekap, bulanRinci = "") {
     }
     if (basis.length > 0) {
       const totalBerkas = berkasBulan.reduce((a, b) => a + (b.totalBerkas ?? b.totalTerbaca), 0);
-      if (usulanBasis.rupiah !== totalBerkas) {
-        catat("A1", nama, "TINGGI", `Usulan ${rupiahId(usulanBasis.rupiah)} tidak sama dengan total berkas bank ${rupiahId(totalBerkas)} (selisih ${rupiahId(totalBerkas - usulanBasis.rupiah)}).`);
+      // Tanpa daftar Pembayaran usulan belum diketahui: cukup A9, bukan A1 "usulan Rp 0 tidak sama" yang menyesatkan.
+      if (adaDaftar && usulanBasis.rupiah !== totalBerkas) {
+        catat("A1", nama, "TINGGI", `Usulan ${rupiahId(usulanBasis.rupiah)} tidak sama dengan total berkas bank ${rupiahId(totalBerkas)} (berkas ${totalBerkas > usulanBasis.rupiah ? "lebih" : "kurang"} ${rupiahId(Math.abs(totalBerkas - usulanBasis.rupiah))}).`);
       }
       if (tdkDikenal.orang > 0) {
         const kasBaru = !!(m.kasAt && waktuBerkas && m.kasAt > waktuBerkas);

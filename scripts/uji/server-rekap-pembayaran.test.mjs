@@ -83,6 +83,8 @@ test("SILPA negatif ditampilkan apa adanya dan diberi peringatan A5 (tinggi)", (
   assert.deepEqual(bln(h, "FEBRUARI").silpa, { orang: -1, rupiah: -400000 });
   const a5 = h.perhatian.find((p) => p.kode === "A5");
   assert.ok(a5 && a5.tingkat === "TINGGI");
+  assert.match(a5.pesan, /Retur dibayar ulang Rp 1\.200\.000 melebihi retur dari bank Rp 800\.000\./);
+  assert.doesNotMatch(JSON.stringify(h.perhatian), /Rp-|Rp\d/, "rupiah selalu ditulis \"Rp 1.000\" / \"-Rp 1.000\"");
 });
 
 test("bulan SEBAGIAN: hasil hanya dari layanan yang berkasnya ada; dibayar ulang layanan lain hanya di rincian; A6", () => {
@@ -121,7 +123,7 @@ test("status: BELUM / MENUNGGU_BANK / SEBAGIAN (berkas tanpa daftar) / LENGKAP",
   assert.equal(bln(h, "FEBRUARI").status, "BELUM");
   assert.equal(bln(h, "APRIL").status, "LENGKAP");
   assert.equal(bln(h, "MEI").status, "SEBAGIAN");
-  assert.deepEqual(kode(h, "MEI"), ["A1", "A9"], "berkas tanpa daftar: A9, dan usulan 0 != total berkas: A1");
+  assert.deepEqual(kode(h, "MEI"), ["A9"], "berkas tanpa daftar: cukup A9 (A1 tidak dimunculkan karena usulan belum diketahui)");
   assert.deepEqual(bln(h, "JANUARI").jumlahTersalur, { orang: 0, rupiah: 0 });
   assert.equal(bln(h, "JANUARI").persen, null);
   assert.equal(h.bulanBerdata, 3);
@@ -130,7 +132,11 @@ test("status: BELUM / MENUNGGU_BANK / SEBAGIAN (berkas tanpa daftar) / LENGKAP",
 test("A1: usulan beda dari total berkas; total_berkas null memakai total_terbaca", () => {
   const m = februariLengkap();
   m.usulan[0].rupiah = 2400000;
-  assert.deepEqual(kode(R.susunRekap(m), "FEBRUARI"), ["A1"]);
+  const h1 = R.susunRekap(m);
+  assert.deepEqual(kode(h1, "FEBRUARI"), ["A1"]);
+  assert.match(h1.perhatian[0].pesan, /Usulan Rp 3\.000\.000 tidak sama dengan total berkas bank Rp 2\.600\.000 \(berkas kurang Rp 400\.000\)\./);
+  m.usulan[0].rupiah = 1800000;
+  assert.match(R.susunRekap(m).perhatian[0].pesan, /\(berkas lebih Rp 200\.000\)\./);
   const n = februariLengkap();
   n.berkas[0].totalBerkas = null; n.berkas[0].totalTerbaca = 2000000;
   assert.deepEqual(kode(R.susunRekap(n), "FEBRUARI"), []);
@@ -384,7 +390,7 @@ test("MARET sebagian + BPJS + A6/A8/A9/A7 dari database", opsi, async () => {
   assert.deepEqual(m.bpjs, { potongan: { orang: 2, rupiah: 33600 }, tagihan: 33600, dibayar: 16800, tidakDibayarkan: 16800, selisih: -16800, sudahImpor: true });
   const kodeBulan = (b) => h.perhatian.filter((p) => p.bulan === b).map((p) => p.kode).sort();
   assert.deepEqual(kodeBulan("MARET"), ["A6", "A7"]);
-  assert.deepEqual(kodeBulan("APRIL"), ["A1", "A9"]);
+  assert.deepEqual(kodeBulan("APRIL"), ["A9"]);
   assert.ok(kodeBulan("MEI").includes("A8"), "MEI: " + kodeBulan("MEI"));
   assert.equal(h.bulan.find((b) => b.bulan === "APRIL").status, "SEBAGIAN");
 });
