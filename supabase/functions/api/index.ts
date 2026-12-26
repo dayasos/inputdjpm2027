@@ -71,6 +71,7 @@ import {
   simpanRekeningKasRealisasi,
 } from "./domains/realisasi.ts";
 // Realisasi BPJS TK (sub-tab BPJS di menu Pembayaran > Realisasi): semua khusus Admin Utama, dicek di domains/realisasiBpjs.ts
+import { rekapTahunan } from "./domains/rekapPembayaran.ts";
 import { ambilRealisasiBpjs, daftarRealisasiBpjs, hapusRealisasiBpjs, pratinjauRealisasiBpjs, rekapRealisasiBpjs, simpanRealisasiBpjs } from "./domains/realisasiBpjs.ts";
 // Lapor Retur (Retur & Kematian): Admin Utama, Kecamatan, Kemenag (MUI dan Verifikator ditolak di domains/laporRetur.ts + gerbang)
 import { batalkanLaporRetur, daftarLaporReturSaya, daftarReturWilayahSaya, getKonteksLaporRetur, perbaruiLaporRetur, periksaNikLaporRetur, simpanLaporRetur } from "./domains/laporRetur.ts";
@@ -290,6 +291,7 @@ const ALLOWED: Record<string, Handler> = {
   ambilRealisasiBpjs,
   hapusRealisasiBpjs,
   rekapRealisasiBpjs,
+  rekapTahunan,
   getKonteksLaporRetur,
   daftarReturWilayahSaya,
   periksaNikLaporRetur,

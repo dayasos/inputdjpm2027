@@ -425,3 +425,12 @@ Pengujian dengan data nyata baru bisa dilakukan setelah berkas bank 2027 diimpor
 6. A9 baru: berkas bank ada tetapi daftar Pembayaran belum dibuat.
 7. Persen di Excel memakai TRUNC agar 99,996% tidak tampil 100,00% (format sel Excel membulatkan).
 Juga dipastikan: `realisasi_djpm.total_berkas` boleh kosong (dipakai `total_terbaca`); orang tersalur = NIK berbeda per layanan berkas (sama dengan rekap Realisasi); `retur_perbaikan_baris` punya kolom layanan dan jumlah, `lapor_retur` punya NIK.
+
+### 11.12 Catatan pelaksanaan R1 (server, 2026-12-26)
+- Aksi `rekapTahunan(token, bulan?, tag?)` di `domains/rekapPembayaran.ts` + rumus murni `_shared/rekapPembayaran.ts` (`susunRekap`, `persenPotong`). Khusus Admin Utama; baca saja; tanpa migrasi; tanpa data pribadi di hasil dan log.
+- Sebelas agregat SQL dijalankan **berurutan** (bukan paralel) karena kueri paralel lewat pooler pernah menggantung.
+- **Kode status bulan** (menyempurnakan 11.x): `BELUM` (tanpa daftar dan tanpa berkas) / `MENUNGGU_BANK` (ada daftar, belum ada berkas) / `SEBAGIAN` (ada berkas tetapi sebagian layanan belum, atau berkas tanpa daftar) / `LENGKAP` (daftar ada dan semua layanannya punya berkas).
+- A3 membandingkan **semua** baris Data Retur bulan itu dengan total orang retur dari bank, hanya untuk bulan LENGKAP.
+- Hasil per bulan memuat `usulan` (semua layanan) dan `usulanBasis` (hanya layanan yang berkasnya ada); persen = jumlah tersalur / `usulanBasis`; JUMLAH memakai total, bukan rata-rata persen. `rincian` per layanan hanya untuk bulan yang diminta.
+- Uji: `scripts/uji/server-rekap-pembayaran.test.mjs` (data karangan; silang dengan `rekapRealisasiDjpm` dan hitungan Proses Retur; tolok ukur CPU). Mutasi: 49 mutan (43 + 6 untuk perbaikan tinjauan), semua tertangkap kecuali satu yang setara (filter `hasil <> 'RETUR'` hanya optimasi, diabaikan rumus murni).
+- Tinjauan mendalam R1: (1) `array_agg` diganti pengelompokan per nilai agar tidak bergantung cara pustaka koneksi membaca larik; (2) 11 kueri kini `await` satu per satu secara eksplisit; (3) `tag` dibatasi teks maksimal 64 karakter; (4) A2 memberi petunjuk simpan ulang bila Rekening Kas diisi sesudah berkas disimpan; `posisiData` memuat `kasAt`.
